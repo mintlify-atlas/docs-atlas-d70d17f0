@@ -1,0 +1,64 @@
+---
+title: "phue: Python library for Philips Hue lighting control"
+description: "phue is a single-file Python library with no dependencies. Control lights, groups, scenes, sensors, and schedules on Python 2.6+ or Python 3."
+---
+
+phue is a full-featured Python library that lets you control every aspect of your Philips Hue lighting system — lights, groups, scenes, sensors, and schedules — through the local Hue bridge API. It has no external dependencies and is distributed as a single Python file.
+
+## Features
+
+<CardGroup cols={2}>
+  <Card title="Light control" icon="lightbulb" href="/guides/lights">
+    Set brightness, color, color temperature, effects, and alerts on individual lights.
+  </Card>
+  <Card title="Group control" icon="layer-group" href="/guides/groups">
+    Control multiple lights at once by managing named groups.
+  </Card>
+  <Card title="Scenes" icon="palette" href="/guides/scenes">
+    Activate, create, and delete scenes by name or ID.
+  </Card>
+  <Card title="Sensors" icon="sensor" href="/guides/sensors">
+    Read and update state and configuration on Hue-compatible sensors.
+  </Card>
+  <Card title="Schedules" icon="clock" href="/guides/schedules">
+    Create time-based automation commands for lights and groups.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/bridge">
+    Full reference for all public classes and methods.
+  </Card>
+</CardGroup>
+
+## Two ways to work
+
+phue gives you two coding styles depending on your preference.
+
+**Procedural** — call methods on the `Bridge` object:
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.set_light(1, 'bri', 254)
+b.set_light(1, 'on', True)
+```
+
+**Object-oriented** — work with `Light`, `Group`, `Scene`, and `Sensor` objects directly:
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+for light in b.lights:
+    light.brightness = 127
+    light.on = True
+```
+
+## Python compatibility
+
+phue works with Python 2.6, 2.7, and any Python 3.x release. It uses only the Python standard library (`json`, `http.client`, `socket`, `logging`, `os`, `platform`), so there are no dependencies to install.
+
+## License
+
+phue is released under the [MIT License](https://opensource.org/licenses/MIT).
+
+<Note>
+"Hue Personal Wireless Lighting" is a trademark owned by Koninklijke Philips Electronics N.V. phue is an independent, community-maintained library and is not affiliated with Philips.
+</Note>

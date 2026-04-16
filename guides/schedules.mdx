@@ -1,0 +1,187 @@
+---
+title: "Scheduling time-based Hue light commands with phue"
+description: "Create, update, and delete time-based schedules that fire light or group commands automatically — with correct local-time formatting for the Hue bridge."
+---
+
+The Hue bridge can execute light commands at a specific date and time without your Python script being running. You define a schedule with a name, a local-time string, a target light or group, and a state dict — the bridge stores it and fires the command automatically. phue provides methods to list, create, update, and delete schedules.
+
+<Warning>
+The Hue bridge uses **local time**, not UTC. If your schedules are not triggering at the expected time, verify that the timezone is configured correctly in the Hue app under **Settings → My Hue system → Time zone**.
+</Warning>
+
+## Listing schedules
+
+`get_schedule(schedule_id=None, parameter=None)` retrieves schedule data. Called with no arguments it returns all schedules as a dict keyed by schedule ID.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# All schedules
+b.get_schedule()
+
+# One schedule by ID
+b.get_schedule(1)
+```
+
+## Creating a schedule for a light
+
+`create_schedule(name, time, light_id, data, description=' ')` schedules a state command for a single light.
+
+```python
+# Turn off light 1 at 10:30 PM on 12 November 2024
+data = {'on': False, 'transitiontime': 600}
+b.create_schedule(
+    'Bedtime',
+    '2024-11-12T22:30:00',
+    1,
+    data,
+    'Fade out bedroom light for sleep'
+)
+```
+
+### Parameters
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `name` | string | Schedule name shown in the Hue app |
+| `time` | string | ISO 8601 local time: `YYYY-MM-DDTHH:MM:SS` |
+| `light_id` | int | ID of the target light |
+| `data` | dict | State parameters (same as `set_light`) |
+| `description` | string | Optional description, defaults to `' '` |
+
+## Creating a schedule for a group
+
+`create_group_schedule(name, time, group_id, data, description=' ')` works exactly like `create_schedule` but the command targets a group's `/action` endpoint, so all lights in the group respond.
+
+```python
+# Turn off all lights (group 0) at midnight
+data = {'on': False, 'transitiontime': 300}
+b.create_group_schedule(
+    'Midnight off',
+    '2024-11-12T00:00:00',
+    0,
+    data,
+    'All lights off at midnight'
+)
+
+# Dim the bedroom group to 20% at 9 PM
+b.create_group_schedule(
+    'Evening dim',
+    '2024-11-12T21:00:00',
+    2,                               # bedroom group ID
+    {'on': True, 'bri': 50, 'ct': 450, 'transitiontime': 600},
+    'Gradual wind-down lighting'
+)
+```
+
+<Tip>
+Group 0 is the built-in "all lights" group. Use `group_id=0` in `create_group_schedule` to target every light on the bridge at once.
+</Tip>
+
+## The data dict
+
+The `data` dict accepts the same parameters as `set_light` and `set_group`. Common fields:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `on` | bool | Turn lights on (`True`) or off (`False`) |
+| `bri` | int | Brightness 0–254 |
+| `ct` | int | Color temperature in mireds 154–500 |
+| `hue` | int | Hue 0–65535 |
+| `sat` | int | Saturation 0–254 |
+| `transitiontime` | int | Fade duration in deciseconds |
+
+```python
+# Turn on at warm white, medium brightness, with a 1-minute fade
+data = {
+    'on': True,
+    'bri': 180,
+    'ct': 400,
+    'transitiontime': 600   # 60 seconds
+}
+```
+
+## Time format
+
+The bridge expects **ISO 8601 local time** in the format `YYYY-MM-DDTHH:MM:SS`. This is the time zone as configured on the bridge, not UTC.
+
+```python
+# 15 April 2026 at 07:00 local time
+time = '2026-04-15T07:00:00'
+```
+
+<Note>
+Do not append `Z` or a UTC offset to the time string. The bridge interprets the value as local time regardless — appending timezone info will cause a parse error.
+</Note>
+
+## Updating a schedule
+
+`set_schedule_attributes(schedule_id, attributes)` updates any fields of an existing schedule. Pass a dict of the fields you want to change.
+
+```python
+# Reschedule to a different time
+b.set_schedule_attributes(1, {'localtime': '2026-05-01T23:00:00'})
+
+# Rename and update the command data
+b.set_schedule_attributes(1, {
+    'name': 'Late bedtime',
+    'command': {
+        'method': 'PUT',
+        'address': '/api/<username>/lights/1/state',
+        'body': {'on': False, 'transitiontime': 300}
+    }
+})
+```
+
+## Deleting a schedule
+
+```python
+b.delete_schedule(1)
+```
+
+## Complete example
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# Morning wake-up: gradually brighten all lights at 7 AM
+b.create_group_schedule(
+    name='Wake up',
+    time='2026-04-16T07:00:00',
+    group_id=0,
+    data={'on': True, 'bri': 254, 'ct': 250, 'transitiontime': 3000},  # 5 min
+    description='Sunrise simulation'
+)
+
+# Evening wind-down: dim the living room at 9 PM
+b.create_group_schedule(
+    name='Evening dim',
+    time='2026-04-16T21:00:00',
+    group_id=1,
+    data={'on': True, 'bri': 60, 'ct': 450, 'transitiontime': 600},
+    description='Relaxing light for end of day'
+)
+
+# Lights off at 11 PM
+b.create_group_schedule(
+    name='Lights off',
+    time='2026-04-16T23:00:00',
+    group_id=0,
+    data={'on': False, 'transitiontime': 100},
+    description='All off for bedtime'
+)
+
+# Review all schedules
+schedules = b.get_schedule()
+for sid, info in schedules.items():
+    print(sid, info['name'], info['localtime'])
+
+# Remove a schedule
+b.delete_schedule(1)
+```

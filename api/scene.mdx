@@ -1,0 +1,232 @@
+---
+title: "Scene — scene metadata container and Bridge methods"
+description: "Reference for the phue Scene data class: all constructor parameters, attributes, and how to activate, create, modify, and delete scenes via the Bridge class."
+---
+
+The `Scene` class is a lightweight data container that holds the metadata returned by the Hue API for a stored scene. It does not communicate with the bridge itself — it has no network methods. All scene operations (activating, creating, modifying, deleting) are performed through corresponding methods on the `Bridge` class. `Scene` objects are created automatically when you access `Bridge.scenes`.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+
+# List all scenes
+for scene in b.scenes:
+    print(scene.scene_id, scene.name, scene.lights)
+
+# Find a specific scene by name
+relax = next(s for s in b.scenes if s.name == 'Relax')
+print(relax.type, relax.group)
+```
+
+## Constructor
+
+```python
+Scene(
+    sid,
+    appdata=None,
+    lastupdated=None,
+    lights=None,
+    locked=False,
+    name="",
+    owner="",
+    picture="",
+    recycle=False,
+    version=0,
+    type="",
+    group="",
+    *args,
+    **kwargs,
+)
+```
+
+You do not normally instantiate `Scene` directly. The `Bridge.scenes` property constructs `Scene` objects from the raw `GET /scenes` response.
+
+<ParamField path="sid" type="string" required>
+  The scene's unique ID string as assigned by the bridge, e.g. `'abc123XY'`. Stored as `scene.scene_id`.
+</ParamField>
+
+<ParamField path="appdata" type="dict" default="{}">
+  Arbitrary application-defined metadata attached to the scene by the app that created it. Defaults to an empty dict if `None`.
+</ParamField>
+
+<ParamField path="lastupdated" type="string">
+  ISO 8601 timestamp string of when the scene was last modified on the bridge, e.g. `'2026-04-16T21:30:00'`. `None` if never updated.
+</ParamField>
+
+<ParamField path="lights" type="list[string] | None">
+  List of light ID strings belonging to this scene. Converted to a sorted list of integers during construction. Defaults to `[]` if `None`.
+</ParamField>
+
+<ParamField path="locked" type="boolean" default="False">
+  If `True`, the scene is locked and cannot be deleted. Scenes become locked when any schedule or rule references them.
+</ParamField>
+
+<ParamField path="name" type="string" default='""'>
+  Human-readable name of the scene. Encoded as UTF-8 during construction.
+</ParamField>
+
+<ParamField path="owner" type="string" default='""'>
+  Username of the API user that created this scene.
+</ParamField>
+
+<ParamField path="picture" type="string" default='""'>
+  Picture data or URL associated with the scene (used by official Hue apps). Usually an empty string.
+</ParamField>
+
+<ParamField path="recycle" type="boolean" default="False">
+  If `True`, the bridge may automatically delete this scene when no references remain.
+</ParamField>
+
+<ParamField path="version" type="int" default="0">
+  Scene document version. Version 2 indicates that per-light state is stored on the bridge; version 1 (or 0) uses the legacy behavior where light states are stored in the app.
+</ParamField>
+
+<ParamField path="type" type="string" default='""'>
+  Scene type string. The main values are:
+  - `'LightScene'` — a standard scene that can contain any lights
+  - `'GroupScene'` — a scene tied to a specific group; always contains all lights in that group
+</ParamField>
+
+<ParamField path="group" type="string" default='""'>
+  The group ID string that this scene is tied to. Only populated for `GroupScene` type scenes.
+</ParamField>
+
+## Attributes
+
+<ResponseField name="scene_id" type="string">
+  The unique scene ID string (the `sid` constructor argument). Use this when calling `Bridge.activate_scene()`, `Bridge.modify_scene()`, or `Bridge.delete_scene()`.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  The human-readable scene name.
+</ResponseField>
+
+<ResponseField name="lights" type="list[int]">
+  Sorted list of integer light IDs that are part of this scene. For `GroupScene` scenes this always matches the lights in the parent group. Populated from the `lights` constructor argument.
+</ResponseField>
+
+<ResponseField name="appdata" type="dict">
+  Application-defined metadata dict.
+</ResponseField>
+
+<ResponseField name="lastupdated" type="string | None">
+  ISO 8601 timestamp of the last modification, or `None`.
+</ResponseField>
+
+<ResponseField name="locked" type="bool">
+  Whether this scene is locked against deletion.
+</ResponseField>
+
+<ResponseField name="owner" type="string">
+  Username of the creating API user.
+</ResponseField>
+
+<ResponseField name="picture" type="string">
+  Picture string (usually empty).
+</ResponseField>
+
+<ResponseField name="recycle" type="bool">
+  Whether the bridge may auto-delete this scene.
+</ResponseField>
+
+<ResponseField name="version" type="int">
+  Scene document version (`0`, `1`, or `2`).
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  Scene type: `'LightScene'` or `'GroupScene'`.
+</ResponseField>
+
+<ResponseField name="group" type="string">
+  Group ID string for `GroupScene` scenes; empty string for `LightScene`.
+</ResponseField>
+
+## Bridge methods for scenes
+
+`Scene` objects are read-only data containers. Use the following `Bridge` methods to act on scenes:
+
+| Method | Description |
+|---|---|
+| `b.scenes` | List all scenes as `Scene` objects |
+| `b.get_scene()` | Raw dict of all scenes from the bridge |
+| `b.activate_scene(group_id, scene_id, transition_time=4)` | Activate a scene by ID |
+| `b.run_scene(group_name, scene_name, transition_time=4)` | Activate a scene by name |
+| `b.create_group_scene(name, group)` | Create a new `GroupScene` |
+| `b.modify_scene(scene_id, data)` | Update scene attributes |
+| `b.delete_scene(scene_id)` | Delete a scene |
+
+See the [Bridge class reference](/api/bridge) for full documentation of each method.
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Activate by name">
+    ```python
+    # The easiest way — look up by group and scene name
+    b.run_scene('Living Room', 'Relax')
+
+    # With a custom transition time (units of 100 ms)
+    b.run_scene('Bedroom', 'Sleep', transition_time=20)
+    ```
+  </Tab>
+  <Tab title="Activate by ID">
+    ```python
+    # Find the scene first
+    scenes = b.scenes
+    relax = next(s for s in scenes if s.name == 'Relax')
+
+    # Then activate it on its group
+    b.activate_scene(
+        group_id=1,
+        scene_id=relax.scene_id,
+        transition_time=10,
+    )
+    ```
+  </Tab>
+  <Tab title="Create a group scene">
+    ```python
+    # Creates a GroupScene tied to group 1
+    b.create_group_scene(name='Evening', group=1)
+
+    # The new scene appears in b.scenes
+    for scene in b.scenes:
+        if scene.name == 'Evening':
+            print(scene.scene_id, scene.type)
+    ```
+  </Tab>
+  <Tab title="Inspect and filter scenes">
+    ```python
+    # Only GroupScenes
+    group_scenes = [s for s in b.scenes if s.type == 'GroupScene']
+
+    # Scenes for a specific group
+    group_id = str(b.get_group_id_by_name('Kitchen'))
+    kitchen_scenes = [s for s in b.scenes if s.group == group_id]
+
+    for scene in kitchen_scenes:
+        print(scene.name, scene.lights, scene.locked)
+    ```
+  </Tab>
+  <Tab title="Delete a scene">
+    ```python
+    # Find unlocked scenes with a given name
+    to_delete = [
+        s for s in b.scenes
+        if s.name == 'Old scene' and not s.locked
+    ]
+
+    for scene in to_delete:
+        b.delete_scene(scene.scene_id)
+    ```
+  </Tab>
+</Tabs>
+
+## String representation
+
+`Scene.__repr__` produces a compact summary useful for debugging:
+
+```python
+print(repr(relax))
+# <phue.Scene id="abc123XY" name="Relax" lights=[1, 2, 3]>
+```

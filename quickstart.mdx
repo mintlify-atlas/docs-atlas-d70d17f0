@@ -1,80 +1,116 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: connect to Hue bridge and control lights"
+description: "Learn how to connect to your Philips Hue bridge, register the app by pressing the link button, and control lights in Python in under 5 minutes."
 ---
 
-## Get started in three steps
+This quickstart walks you through connecting phue to your Philips Hue bridge and sending your first light commands. The whole process takes less than five minutes.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+- phue installed (see [Installation](/installation))
+- A Philips Hue bridge on your local network
+- The IP address of your bridge (find it in the Hue app under **Settings → Hue Bridges**)
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+## Step 1: Connect to your bridge
 
-### Step 2: Deploy your changes
+On the first connection, phue needs to register itself with your bridge. This requires pressing the physical link button on top of the bridge.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Steps>
+  <Step title="Press the link button">
+    Press the circular link button on top of your Hue bridge. You have 30 seconds to complete the next step.
+  </Step>
+  <Step title="Call connect()">
+    ```python
+    from phue import Bridge
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+    b = Bridge('192.168.1.100')  # replace with your bridge IP
+    b.connect()
+    ```
+    phue registers the app with the bridge and saves credentials to `~/.python_hue` so you won't need to press the button again.
+  </Step>
+</Steps>
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+`connect()` is called automatically in the `Bridge` constructor. If you've already registered, you don't need to call it explicitly — just create the `Bridge` object and start using it.
 </Note>
+
+## Step 2: Control lights
+
+Once connected, use `set_light` and `get_light` to interact with your lights.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+
+# Get a full state dump of your bridge
+b.get_api()
+
+# Check whether light 1 is on
+b.get_light(1, 'on')
+
+# Set light 1 to maximum brightness
+b.set_light(1, 'bri', 254)
+
+# Turn light 2 on
+b.set_light(2, 'on', True)
+
+# Control multiple lights at once
+b.set_light([1, 2, 3], 'on', True)
+
+# Use light names instead of IDs
+b.get_light('Kitchen')
+b.set_light('Kitchen', 'bri', 127)
+```
+
+## Step 3: Use Light objects
+
+For a more object-oriented workflow, access lights as Python objects:
+
+```python
+# Get all lights as a list
+lights = b.lights
+
+for light in lights:
+    print(light.name)
+    light.brightness = 127
+    light.on = True
+
+# Get lights by ID or name
+lights_by_id = b.get_light_objects('id')
+lights_by_id[1].brightness = 200
+
+lights_by_name = b.get_light_objects('name')
+lights_by_name['Kitchen'].on = False
+```
+
+## Step 4: Send a complex command
+
+Use a dictionary to set multiple properties in a single API call, including transition time:
+
+```python
+# Turn on light 1 at full brightness with a 3-second transition
+command = {'transitiontime': 30, 'on': True, 'bri': 254}
+b.set_light(1, command)
+```
+
+<Tip>
+Transition times are measured in **deciseconds** (tenths of a second). A value of `30` means 3 seconds.
+</Tip>
+
+## What's next
+
+<CardGroup cols={2}>
+  <Card title="Light control guide" icon="lightbulb" href="/guides/lights">
+    Full coverage of brightness, color, color temperature, effects, and transition times.
+  </Card>
+  <Card title="Groups" icon="layer-group" href="/guides/groups">
+    Learn to create and control groups of lights together.
+  </Card>
+  <Card title="Scenes" icon="palette" href="/guides/scenes">
+    Activate saved Hue scenes from Python by name.
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/bridge">
+    Complete Bridge, Light, Group, Sensor, and Scene class reference.
+  </Card>
+</CardGroup>

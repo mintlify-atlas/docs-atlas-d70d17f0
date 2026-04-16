@@ -1,0 +1,258 @@
+---
+title: "Light — brightness, color, effects, and transitions"
+description: "Full property reference for the phue Light class: on/off, brightness, hue, saturation, color temperature, xy, effects, alerts, and transition times."
+---
+
+The `Light` class represents a single Philips Hue bulb connected to your bridge. Every property is live — reading a property issues a `GET` to the bridge, and setting one issues a `PUT`. This gives you a natural Python interface where `light.on = True` immediately turns the bulb on, with no separate send step required.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+
+# Get a light object by ID or name
+light = b[1]
+light = b['Kitchen']
+
+# Or from the lights list
+lights = b.lights
+first = lights[0]
+```
+
+## Constructor
+
+```python
+Light(bridge, light_id)
+```
+
+You do not normally instantiate `Light` directly — the `Bridge` class creates and caches instances for you via `get_light_objects()`, `b.lights`, or index access.
+
+<ParamField path="bridge" type="Bridge" required>
+  The `Bridge` instance this light belongs to.
+</ParamField>
+
+<ParamField path="light_id" type="int" required>
+  The numeric light ID as assigned by the bridge.
+</ParamField>
+
+## Read/write properties
+
+### `name`
+
+<ResponseField name="name" type="string">
+  The human-readable name of the light. Setting this property renames the light on the bridge and updates the name cache in the `Bridge` object.
+
+  ```python
+  print(light.name)           # 'Hue color lamp 1'
+  light.name = 'Desk lamp'
+  ```
+</ResponseField>
+
+### `on`
+
+<ResponseField name="on" type="bool">
+  Whether the light is on (`True`) or off (`False`). Setting to `False` turns the light off. If `transitiontime` is set and the light is being turned off, the brightness will be automatically reset on next power-on to work around a known bridge firmware bug.
+
+  ```python
+  light.on = True
+  print(light.on)   # True
+  light.on = False
+  ```
+</ResponseField>
+
+### `brightness`
+
+<ResponseField name="brightness" type="int">
+  Brightness level in the range `0`–`254`. A value of `0` dims the light to its minimum but does **not** turn it off — use `light.on = False` to power off. Maps to the `bri` parameter in the Hue API.
+
+  ```python
+  light.brightness = 254   # maximum
+  light.brightness = 127   # half brightness
+  print(light.brightness)
+  ```
+</ResponseField>
+
+### `hue`
+
+<ResponseField name="hue" type="int">
+  Hue angle on the color wheel, `0`–`65535`. Both `0` and `65535` are red; `25500` is green; `46920` is blue. Values are cast to `int` on assignment.
+
+  ```python
+  light.hue = 46920   # blue
+  light.hue = 25500   # green
+  ```
+</ResponseField>
+
+### `saturation`
+
+<ResponseField name="saturation" type="int">
+  Color saturation, `0`–`254`. `0` produces white (fully desaturated), `254` produces the most saturated version of the current hue. Maps to the `sat` parameter in the Hue API.
+
+  ```python
+  light.saturation = 254   # vivid
+  light.saturation = 0     # white
+  ```
+</ResponseField>
+
+### `xy`
+
+<ResponseField name="xy" type="list[float]">
+  Color coordinates in the CIE 1931 color space (close to, but not exactly, standard CIE 1931). Supplied as a two-element list `[x, y]` where both values are in the range `0.0`–`1.0`. The exact gamut depends on the bulb model.
+
+  ```python
+  light.xy = [0.4573, 0.4100]   # warm white
+  light.xy = [0.1532, 0.0475]   # deep blue
+  print(light.xy)               # [0.4573, 0.41]
+  ```
+</ResponseField>
+
+### `colortemp`
+
+<ResponseField name="colortemp" type="int">
+  Color temperature in **mireds**, `154`–`500`. Lower values are cooler/bluer; higher values are warmer/yellower. Maps to the `ct` parameter in the Hue API. Values outside the valid range are accepted but the bridge will log a warning.
+
+  ```python
+  light.colortemp = 154   # coolest (6494 K)
+  light.colortemp = 370   # warm white (~2700 K)
+  light.colortemp = 500   # warmest (2000 K)
+  ```
+</ResponseField>
+
+### `colortemp_k`
+
+<ResponseField name="colortemp_k" type="int">
+  Color temperature in **Kelvin**, `2000`–`6500`. Automatically converts to/from mireds on get and set. Values are clamped to the valid range with a warning logged.
+
+  ```python
+  light.colortemp_k = 2700   # warm white
+  light.colortemp_k = 6500   # cool daylight
+  print(light.colortemp_k)   # 2700 (rounded)
+  ```
+</ResponseField>
+
+### `effect`
+
+<ResponseField name="effect" type="string">
+  Dynamic lighting effect. Supported values:
+  - `'none'` — no effect, static color
+  - `'colorloop'` — continuously cycles through all hues
+
+  ```python
+  light.effect = 'colorloop'
+  light.effect = 'none'
+  ```
+</ResponseField>
+
+### `alert`
+
+<ResponseField name="alert" type="string">
+  Alert animation. Supported values:
+  - `'none'` — no alert
+  - `'select'` — blink once
+  - `'lselect'` — blink for 15 seconds
+
+  Setting to `None` is treated as `'none'`.
+
+  ```python
+  light.alert = 'select'    # single blink
+  light.alert = 'lselect'   # 15-second blink
+  light.alert = 'none'
+  ```
+</ResponseField>
+
+### `transitiontime`
+
+<ResponseField name="transitiontime" type="int | None">
+  Transition duration in **deciseconds** (tenths of a second), applied to **all subsequent** set operations on this `Light` object until cleared. This differs from the `transitiontime` argument to `Bridge.set_light()`, which applies only to a single call.
+
+  Set to `None` to use the bridge default (400 ms).
+
+  ```python
+  light.transitiontime = 10   # 1-second transition
+  light.brightness = 50       # fades to 50 over 1 s
+  light.on = False            # fades off over 1 s
+
+  light.transitiontime = None # back to default
+  ```
+
+  <Warning>
+    Turning a light off with `transitiontime` set triggers a known bridge firmware bug where the next power-on resets brightness to 1. phue automatically corrects this by re-setting the previous brightness on the next `on = True`.
+  </Warning>
+</ResponseField>
+
+## Read-only properties
+
+### `colormode`
+
+<ResponseField name="colormode" type="string">
+  The active color mode as determined by which property was set last:
+  - `'hs'` — hue/saturation mode
+  - `'xy'` — CIE xy mode
+  - `'ct'` — color temperature mode
+
+  ```python
+  print(light.colormode)   # 'ct'
+  ```
+</ResponseField>
+
+### `reachable`
+
+<ResponseField name="reachable" type="bool">
+  Whether the bridge can currently communicate with this light. `False` usually means the bulb is powered off at the wall switch or is out of ZigBee range.
+
+  ```python
+  if not light.reachable:
+      print('Light is unreachable')
+  ```
+</ResponseField>
+
+### `type`
+
+<ResponseField name="type" type="string">
+  The product type string as reported by the bridge, e.g. `'Extended color light'`, `'Color temperature light'`, `'Dimmable light'`.
+
+  ```python
+  print(light.type)   # 'Extended color light'
+  ```
+</ResponseField>
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Basic control">
+    ```python
+    light = b[1]
+
+    light.on = True
+    light.brightness = 200
+    light.colortemp_k = 3000
+    ```
+  </Tab>
+  <Tab title="Color by hue/sat">
+    ```python
+    light = b['Living room lamp']
+
+    light.hue = 46920        # blue
+    light.saturation = 254   # full saturation
+    light.brightness = 180
+    ```
+  </Tab>
+  <Tab title="Smooth transition">
+    ```python
+    light = b[2]
+    light.transitiontime = 30   # 3-second fade
+
+    light.brightness = 10
+    light.colortemp_k = 2200
+
+    light.transitiontime = None  # reset
+    ```
+  </Tab>
+  <Tab title="All lights loop">
+    ```python
+    for light in b.lights:
+        if light.reachable:
+            light.effect = 'colorloop'
+    ```
+  </Tab>
+</Tabs>

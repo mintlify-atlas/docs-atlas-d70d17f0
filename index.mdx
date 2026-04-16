@@ -1,97 +1,75 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "phue: Python library for Philips Hue"
+description: "phue is a full-featured Python library for controlling Philips Hue lights. No dependencies required — just Python and your Hue bridge."
 ---
 
-## Setting up
+phue gives you complete programmatic control over your Philips Hue lighting system from Python. Connect to your bridge, control individual lights or groups, manage scenes and schedules, and read sensor data — all with a clean, dependency-free API that works on Python 2.6+ and Python 3.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install phue via pip or manually. No dependencies required.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Connect to your bridge and control your first light in minutes.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Guides" icon="book" href="/guides/lights">
+    In-depth guides for lights, groups, scenes, sensors, and schedules.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/bridge">
+    Full reference for the Bridge, Light, Group, Sensor, and Scene classes.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Get up and running
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Install phue">
+    Install the library using pip:
+    ```bash
+    pip install phue
+    ```
+  </Step>
+  <Step title="Connect to your bridge">
+    Create a `Bridge` instance with your bridge's IP address. On first run, press the link button on your bridge before calling `connect()`.
+    ```python
+    from phue import Bridge
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+    b = Bridge('192.168.1.100')
+    b.connect()
+    ```
+  </Step>
+  <Step title="Control your lights">
+    Turn lights on, set brightness, or change colors using the simple API:
+    ```python
+    # Turn on light 1 at full brightness
+    b.set_light(1, 'on', True)
+    b.set_light(1, 'bri', 254)
 
-## Need inspiration?
+    # Or use the object-oriented style
+    lights = b.lights
+    for light in lights:
+        light.on = True
+        light.brightness = 127
+    ```
+  </Step>
+  <Step title="Explore more features">
+    phue supports groups, scenes, sensors, and schedules. See the [Guides](/guides/lights) for detailed coverage of each feature.
+  </Step>
+</Steps>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+## What you can do with phue
+
+<CardGroup cols={2}>
+  <Card title="Control lights" icon="lightbulb" href="/guides/lights">
+    Set brightness, hue, saturation, color temperature, effects, and alerts on individual lights.
+  </Card>
+  <Card title="Manage groups" icon="layer-group" href="/guides/groups">
+    Create and control groups of lights together, with all the same properties as individual lights.
+  </Card>
+  <Card title="Activate scenes" icon="palette" href="/guides/scenes">
+    Run saved scenes by name, create group scenes, and manage scene state from Python.
+  </Card>
+  <Card title="Read sensors" icon="sensor" href="/guides/sensors">
+    Access motion sensors, temperature sensors, and other Hue-compatible devices.
+  </Card>
+</CardGroup>

@@ -1,0 +1,789 @@
+---
+title: "Bridge — connect, lights, groups, scenes, sensors"
+description: "Complete reference for the phue Bridge class: constructor parameters, all properties, and every method for lights, groups, scenes, sensors, and schedules."
+---
+
+The `Bridge` class is the central interface to your Philips Hue ZigBee bridge. Every operation — reading light state, setting colors, managing groups, activating scenes — flows through this object. On first instantiation it reads saved credentials from disk (or triggers registration), then maintains an open connection for all subsequent API calls.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+# On first run, press the link button on your bridge first.
+# Credentials are saved to ~/.python_hue automatically.
+```
+
+## Constructor
+
+```python
+Bridge(ip=None, username=None, config_file_path=None)
+```
+
+<ParamField path="ip" type="string">
+  IP address of the bridge as a dotted-quad string (e.g. `'192.168.1.100'`). If omitted, the stored value from `config_file_path` is used.
+</ParamField>
+
+<ParamField path="username" type="string">
+  The API username (access token) previously obtained by pressing the bridge link button. If omitted, the stored value from `config_file_path` is used.
+</ParamField>
+
+<ParamField path="config_file_path" type="string">
+  Path to the JSON config file that caches the bridge IP and username. Defaults to `~/.python_hue` on Unix/macOS, `%USERPROFILE%\.python_hue` on Windows.
+</ParamField>
+
+<Note>
+  The constructor calls `connect()` automatically. If no saved credentials exist it calls `register_app()`, which requires you to press the physical link button on the bridge within 30 seconds.
+</Note>
+
+## Properties
+
+<ResponseField name="name" type="string">
+  Get or set the human-readable name of the bridge. Reads from and writes to `/api/<username>/config`.
+
+  ```python
+  print(b.name)        # 'Philips hue'
+  b.name = 'My Bridge'
+  ```
+</ResponseField>
+
+<ResponseField name="lights" type="list[Light]">
+  Returns all lights as a sorted list of `Light` objects (sorted by numeric ID). Equivalent to calling `get_light_objects()`.
+
+  ```python
+  for light in b.lights:
+      print(light.name, light.on)
+  ```
+</ResponseField>
+
+<ResponseField name="groups" type="list[Group]">
+  Returns all groups as a list of `Group` objects.
+
+  ```python
+  for group in b.groups:
+      print(group.name)
+  ```
+</ResponseField>
+
+<ResponseField name="sensors" type="dict_values[Sensor]">
+  Returns all sensors. Equivalent to calling `get_sensor_objects()`, which returns `dict.values()` in list mode.
+
+  ```python
+  for sensor in b.sensors:
+      print(sensor.name, sensor.state)
+  ```
+</ResponseField>
+
+<ResponseField name="scenes" type="list[Scene]">
+  Returns all scenes as a list of `Scene` objects, built from the raw API response.
+
+  ```python
+  for scene in b.scenes:
+      print(scene.name, scene.lights)
+  ```
+</ResponseField>
+
+## Connection methods
+
+### `connect()`
+
+Connects to the bridge using stored or provided credentials. Called automatically by the constructor. Reads `ip` and `username` from the config file if they were not passed to the constructor. Calls `register_app()` if the config file is missing or unreadable.
+
+```python
+b.connect()
+```
+
+### `get_ip_address(set_result=False)`
+
+Queries the Philips N-UPnP API at `meethue.com/api/nupnp` to discover the bridge's local IP address.
+
+<ParamField path="set_result" type="boolean" default="False">
+  If `True`, sets `self.ip` to the discovered address in addition to returning it.
+</ParamField>
+
+<ResponseField name="returns" type="string | False">
+  The IP address string if found, or `False` if the response contained no address.
+</ResponseField>
+
+```python
+ip = b.get_ip_address(set_result=True)
+print(ip)  # '192.168.1.100'
+```
+
+### `register_app()`
+
+Registers this Python script as a new application with the bridge by POSTing to `/api`. Saves the returned username/token to the config file and calls `connect()`.
+
+<Warning>
+  The link button on the bridge must be pressed within 30 seconds before calling this method, or a `PhueRegistrationException` is raised.
+</Warning>
+
+```python
+# Typically called automatically — only call manually when re-registering.
+b.register_app()
+```
+
+### `get_api()`
+
+Returns the complete bridge API state as a dictionary. Equivalent to `GET /api/<username>`.
+
+<ResponseField name="returns" type="dict">
+  Full API response with keys `lights`, `groups`, `config`, `schedules`, `scenes`, `sensors`, etc.
+</ResponseField>
+
+```python
+full_state = b.get_api()
+print(full_state['config']['bridgeid'])
+```
+
+### `request(mode, address, data=None)`
+
+Low-level HTTP helper used internally by all other methods. Issues a `GET`, `PUT`, `POST`, or `DELETE` request to the bridge.
+
+<ParamField path="mode" type="string" required>
+  HTTP method: `'GET'`, `'PUT'`, `'POST'`, or `'DELETE'`.
+</ParamField>
+
+<ParamField path="address" type="string" required>
+  URL path, e.g. `'/api/<username>/lights/1/state'`.
+</ParamField>
+
+<ParamField path="data" type="dict">
+  Request body for `PUT` and `POST` requests, serialized to JSON automatically.
+</ParamField>
+
+<ResponseField name="returns" type="dict | list">
+  Parsed JSON response from the bridge.
+</ResponseField>
+
+```python
+# Turn on light 1 directly
+b.request('PUT', '/api/' + b.username + '/lights/1/state', {'on': True})
+```
+
+## Light methods
+
+### `get_light(light_id=None, parameter=None)`
+
+Reads the current state of a light.
+
+<ParamField path="light_id" type="int | string">
+  Numeric light ID or name string. If `None`, returns all lights.
+</ParamField>
+
+<ParamField path="parameter" type="string">
+  Specific parameter to return: `'on'`, `'bri'`, `'hue'`, `'sat'`, `'xy'`, `'ct'`, `'alert'`, `'effect'`, `'colormode'`, `'reachable'`, `'name'`, `'type'`, `'uniqueid'`, `'swversion'`. If `None`, the full state dict is returned.
+</ParamField>
+
+<ResponseField name="returns" type="dict | any">
+  Full state dict, or the value of the requested parameter.
+</ResponseField>
+
+```python
+# All lights
+all_lights = b.get_light()
+
+# Full state for light 1
+state = b.get_light(1)
+
+# Single parameter
+is_on = b.get_light(1, 'on')
+
+# By name
+bri = b.get_light('Living room', 'bri')
+```
+
+### `set_light(light_id, parameter, value=None, transitiontime=None)`
+
+Sets one or more properties on one or more lights.
+
+<ParamField path="light_id" type="int | string | list" required>
+  A single light ID (int or name string) or a list of IDs/names to control multiple lights simultaneously.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  Parameter name (`'on'`, `'bri'`, `'hue'`, `'sat'`, `'xy'`, `'ct'`, `'alert'`, `'effect'`, `'name'`) or a dict of `{parameter: value}` pairs for bulk updates.
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value for the parameter. Not used when `parameter` is a dict.
+</ParamField>
+
+<ParamField path="transitiontime" type="int">
+  Duration of the transition in **deciseconds** (tenths of a second). Applies only to this call; it is not stored for future calls. Use `Light.transitiontime` for persistent settings.
+</ParamField>
+
+<ResponseField name="returns" type="list">
+  List of bridge API response dicts, one per light.
+</ResponseField>
+
+<Tabs>
+  <Tab title="Single light">
+    ```python
+    b.set_light(1, 'on', True)
+    b.set_light(1, 'bri', 200)
+    b.set_light(1, 'ct', 370)
+
+    # Dim over 5 seconds
+    b.set_light(1, 'bri', 50, transitiontime=50)
+    ```
+  </Tab>
+  <Tab title="Multiple lights">
+    ```python
+    # All three lights to blue
+    b.set_light([1, 2, 3], 'hue', 46920)
+
+    # By name
+    b.set_light(['Kitchen', 'Hall'], 'on', False)
+    ```
+  </Tab>
+  <Tab title="Dict form">
+    ```python
+    b.set_light(1, {'on': True, 'bri': 180, 'hue': 10000})
+    ```
+  </Tab>
+</Tabs>
+
+### `get_light_objects(mode='list')`
+
+Returns a collection of `Light` objects for all lights known to the bridge. Results are cached in `Bridge.lights_by_id` and `Bridge.lights_by_name`.
+
+<ParamField path="mode" type="string" default="list">
+  Return format:
+  - `'list'` — sorted list of `Light` objects by numeric ID (default)
+  - `'id'` — dict keyed by integer light ID
+  - `'name'` — dict keyed by light name string
+</ParamField>
+
+```python
+lights_list = b.get_light_objects()            # [Light, Light, ...]
+lights_by_id = b.get_light_objects('id')       # {1: Light, 2: Light, ...}
+lights_by_name = b.get_light_objects('name')   # {'Kitchen': Light, ...}
+```
+
+### `get_light_id_by_name(name)`
+
+Looks up a light's integer ID by its name. Case-sensitive.
+
+<ParamField path="name" type="string" required>
+  The exact name of the light as stored on the bridge.
+</ParamField>
+
+<ResponseField name="returns" type="string | False">
+  The light ID string if found, or `False` if no match.
+</ResponseField>
+
+```python
+light_id = b.get_light_id_by_name('Desk lamp')
+```
+
+### `__getitem__(key)`
+
+Lets you access `Light` objects by indexing the `Bridge` directly with either an integer ID or a name string.
+
+```python
+light = b[1]           # by ID
+light = b['Kitchen']   # by name
+```
+
+## Group methods
+
+### `get_group(group_id=None, parameter=None)`
+
+Reads group state or attributes.
+
+<ParamField path="group_id" type="int | string">
+  Numeric group ID or name string. If `None`, returns all groups.
+</ParamField>
+
+<ParamField path="parameter" type="string">
+  Specific attribute: `'name'`, `'lights'`, `'any_on'`, `'all_on'`, or any action parameter (`'on'`, `'bri'`, `'hue'`, etc.). If `None`, returns the full group dict.
+</ParamField>
+
+```python
+all_groups = b.get_group()
+group_info = b.get_group(1)
+is_any_on = b.get_group(1, 'any_on')
+```
+
+### `set_group(group_id, parameter, value=None, transitiontime=None)`
+
+Sets state or attributes on one or more groups.
+
+<ParamField path="group_id" type="int | string | list" required>
+  Single group ID (int or name) or a list of group IDs.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  Parameter name or a dict of parameters. Use `'lights'` with a list of light IDs to change group membership.
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value for the parameter.
+</ParamField>
+
+<ParamField path="transitiontime" type="int">
+  Transition duration in deciseconds.
+</ParamField>
+
+```python
+b.set_group(1, 'on', True)
+b.set_group(1, 'bri', 128, transitiontime=10)
+b.set_group(1, 'lights', [1, 2, 3])
+```
+
+### `create_group(name, lights=None)`
+
+Creates a new light group on the bridge.
+
+<ParamField path="name" type="string" required>
+  Name for the new group.
+</ParamField>
+
+<ParamField path="lights" type="list" required>
+  List of integer light IDs to include in the group.
+</ParamField>
+
+```python
+response = b.create_group('Office', lights=[3, 4, 5])
+```
+
+### `delete_group(group_id)`
+
+Deletes a group from the bridge.
+
+<ParamField path="group_id" type="int" required>
+  ID of the group to delete.
+</ParamField>
+
+```python
+b.delete_group(2)
+```
+
+### `get_group_id_by_name(name)`
+
+Looks up a group's integer ID by its name. Case-sensitive.
+
+<ParamField path="name" type="string" required>
+  The exact name of the group.
+</ParamField>
+
+<ResponseField name="returns" type="int | False">
+  Integer group ID if found, or `False` if no match.
+</ResponseField>
+
+```python
+gid = b.get_group_id_by_name('Living Room')
+```
+
+## Scene methods
+
+### `get_scene()`
+
+Returns all scenes from the bridge as a raw dict keyed by scene ID.
+
+<ResponseField name="returns" type="dict">
+  Dict of scene ID strings to scene attribute dicts.
+</ResponseField>
+
+```python
+scenes_raw = b.get_scene()
+```
+
+### `activate_scene(group_id, scene_id, transition_time=4)`
+
+Activates a stored scene on a group.
+
+<ParamField path="group_id" type="int" required>
+  ID of the group the scene belongs to.
+</ParamField>
+
+<ParamField path="scene_id" type="string" required>
+  Scene ID string (e.g. `'abc123XY'`).
+</ParamField>
+
+<ParamField path="transition_time" type="int" default="4">
+  Transition duration in units of 100 ms. Default `4` = 400 ms.
+</ParamField>
+
+```python
+b.activate_scene(group_id=1, scene_id='abc123XY', transition_time=10)
+```
+
+### `run_scene(group_name, scene_name, transition_time=4)`
+
+Activates a scene by human-readable group and scene names. If multiple scenes share the name, the one whose light membership exactly matches the group is preferred.
+
+<ParamField path="group_name" type="string" required>
+  Exact name of the group (case-sensitive).
+</ParamField>
+
+<ParamField path="scene_name" type="string" required>
+  Exact name of the scene (case-sensitive).
+</ParamField>
+
+<ParamField path="transition_time" type="int" default="4">
+  Transition duration in units of 100 ms.
+</ParamField>
+
+<ResponseField name="returns" type="bool">
+  `True` if a scene was activated, `False` if no matching group or scene was found.
+</ResponseField>
+
+```python
+success = b.run_scene('Living Room', 'Relax')
+if not success:
+    print('Scene not found')
+```
+
+### `create_group_scene(name, group)`
+
+Creates a GroupScene on the bridge. Group scenes always contain all lights from the specified group.
+
+<ParamField path="name" type="string" required>
+  Name for the new scene.
+</ParamField>
+
+<ParamField path="group" type="int" required>
+  ID of the group the scene will be tied to.
+</ParamField>
+
+```python
+b.create_group_scene('Evening', group=1)
+```
+
+### `modify_scene(scene_id, data)`
+
+Updates attributes of an existing scene.
+
+<ParamField path="scene_id" type="string" required>
+  The scene's ID string.
+</ParamField>
+
+<ParamField path="data" type="dict" required>
+  Dict of attributes to change (e.g. `{'name': 'New name'}`).
+</ParamField>
+
+```python
+b.modify_scene('abc123XY', {'name': 'Bright Evening'})
+```
+
+### `delete_scene(scene_id)`
+
+Deletes a scene from the bridge.
+
+<ParamField path="scene_id" type="string" required>
+  The scene's ID string.
+</ParamField>
+
+```python
+b.delete_scene('abc123XY')
+```
+
+## Sensor methods
+
+### `get_sensor(sensor_id=None, parameter=None)`
+
+Reads sensor state or attributes.
+
+<ParamField path="sensor_id" type="int | string">
+  Numeric sensor ID or name string. If `None`, returns all sensors.
+</ParamField>
+
+<ParamField path="parameter" type="string">
+  Specific key to return from the sensor dict (e.g. `'name'`, `'state'`, `'config'`). If `None`, returns the full sensor dict.
+</ParamField>
+
+```python
+all_sensors = b.get_sensor()
+sensor_data = b.get_sensor(1)
+state = b.get_sensor(1, 'state')
+```
+
+### `set_sensor(sensor_id, parameter, value=None)`
+
+Sets top-level attributes on a sensor (e.g. `name`).
+
+<ParamField path="sensor_id" type="int" required>
+  ID of the sensor.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  Parameter name or dict of parameters. Currently the bridge only allows setting `'name'` via this endpoint.
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value for the parameter.
+</ParamField>
+
+```python
+b.set_sensor(1, 'name', 'Front door motion')
+```
+
+### `set_sensor_state(sensor_id, parameter, value=None)`
+
+Updates the `state` sub-object of a sensor. Parameters available depend on the sensor type.
+
+<ParamField path="sensor_id" type="int" required>
+  ID of the sensor.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  State key or dict of state keys. The `lastupdated` key is silently stripped (read-only on the bridge).
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value for the state key.
+</ParamField>
+
+```python
+b.set_sensor_state(1, 'flag', True)
+```
+
+### `set_sensor_config(sensor_id, parameter, value=None)`
+
+Updates the `config` sub-object of a sensor.
+
+<ParamField path="sensor_id" type="int" required>
+  ID of the sensor.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  Config key or dict of config keys.
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value for the config key.
+</ParamField>
+
+```python
+b.set_sensor_config(1, 'on', False)
+```
+
+### `set_sensor_content(sensor_id, parameter, value=None, structure="state")`
+
+Low-level method that writes to either the `state` or `config` sub-object of a sensor. Called internally by `set_sensor_state` and `set_sensor_config`.
+
+<ParamField path="sensor_id" type="int" required>
+  ID of the sensor.
+</ParamField>
+
+<ParamField path="parameter" type="string | dict" required>
+  Key or dict of keys to update.
+</ParamField>
+
+<ParamField path="value" type="any">
+  Value when `parameter` is a string.
+</ParamField>
+
+<ParamField path="structure" type="string" default="state">
+  Which sub-object to update: `'state'` or `'config'`. Any other value returns `False`.
+</ParamField>
+
+### `create_sensor(name, modelid, swversion, sensor_type, uniqueid, manufacturername, state={}, config={}, recycle=False)`
+
+Creates a new sensor resource on the bridge. Primarily useful for virtual CLIPSensor types.
+
+<ParamField path="name" type="string" required>
+  Name for the sensor.
+</ParamField>
+
+<ParamField path="modelid" type="string" required>
+  Model identifier string.
+</ParamField>
+
+<ParamField path="swversion" type="string" required>
+  Software version string.
+</ParamField>
+
+<ParamField path="sensor_type" type="string" required>
+  Sensor type string, e.g. `'CLIPGenericFlag'`, `'CLIPGenericStatus'`.
+</ParamField>
+
+<ParamField path="uniqueid" type="string" required>
+  Unique identifier for the sensor device.
+</ParamField>
+
+<ParamField path="manufacturername" type="string" required>
+  Manufacturer name string.
+</ParamField>
+
+<ParamField path="state" type="dict" default="{}">
+  Optional initial state dict.
+</ParamField>
+
+<ParamField path="config" type="dict" default="{}">
+  Optional initial config dict.
+</ParamField>
+
+<ParamField path="recycle" type="boolean" default="False">
+  If `True`, the bridge may auto-delete this resource when no references remain.
+</ParamField>
+
+<ResponseField name="returns" type="tuple">
+  `(id_string, None)` on success, or `(None, error_dict)` on failure.
+</ResponseField>
+
+```python
+sensor_id, err = b.create_sensor(
+    name='My flag',
+    modelid='PHUE',
+    swversion='1.0',
+    sensor_type='CLIPGenericFlag',
+    uniqueid='00:00:00:00:00:00:00:01-01',
+    manufacturername='Custom'
+)
+```
+
+### `delete_sensor(sensor_id)`
+
+Deletes a sensor from the bridge and removes it from the local cache.
+
+<ParamField path="sensor_id" type="int" required>
+  ID of the sensor to delete.
+</ParamField>
+
+```python
+b.delete_sensor(3)
+```
+
+### `get_sensor_objects(mode='list')`
+
+Returns a collection of `Sensor` objects. Results are cached in `Bridge.sensors_by_id` and `Bridge.sensors_by_name`.
+
+<ParamField path="mode" type="string" default="list">
+  Return format:
+  - `'list'` — `dict.values()` of all sensors
+  - `'id'` — dict keyed by integer sensor ID
+  - `'name'` — dict keyed by sensor name string
+</ParamField>
+
+```python
+sensors = b.get_sensor_objects()
+sensors_by_id = b.get_sensor_objects('id')
+```
+
+### `get_sensor_id_by_name(name)`
+
+Looks up a sensor's ID by its name. Case-sensitive.
+
+<ParamField path="name" type="string" required>
+  Exact sensor name.
+</ParamField>
+
+<ResponseField name="returns" type="string | False">
+  Sensor ID string if found, or `False`.
+</ResponseField>
+
+## Schedule methods
+
+### `get_schedule(schedule_id=None, parameter=None)`
+
+Reads one or all schedules from the bridge.
+
+<ParamField path="schedule_id" type="int">
+  Specific schedule ID. If `None`, returns all schedules.
+</ParamField>
+
+<ParamField path="parameter" type="string">
+  Specific attribute to return. Currently only returns the full schedule dict when omitted.
+</ParamField>
+
+```python
+all_schedules = b.get_schedule()
+schedule = b.get_schedule(1)
+```
+
+### `create_schedule(name, time, light_id, data, description=' ')`
+
+Creates a schedule that sends a command to a single light at a specified time.
+
+<ParamField path="name" type="string" required>
+  Name for the schedule.
+</ParamField>
+
+<ParamField path="time" type="string" required>
+  ISO 8601 localtime string, e.g. `'2026-04-16T22:00:00'` or a recurring pattern like `'W124/T22:00:00'`.
+</ParamField>
+
+<ParamField path="light_id" type="int" required>
+  ID of the target light.
+</ParamField>
+
+<ParamField path="data" type="dict" required>
+  Light state body to send, e.g. `{'on': False}`.
+</ParamField>
+
+<ParamField path="description" type="string" default="' '">
+  Optional description for the schedule.
+</ParamField>
+
+```python
+b.create_schedule(
+    name='Bedtime',
+    time='2026-04-16T23:00:00',
+    light_id=1,
+    data={'on': False},
+    description='Turn off bedside lamp'
+)
+```
+
+### `create_group_schedule(name, time, group_id, data, description=' ')`
+
+Creates a schedule that sends a command to a whole group.
+
+<ParamField path="name" type="string" required>
+  Name for the schedule.
+</ParamField>
+
+<ParamField path="time" type="string" required>
+  ISO 8601 localtime string.
+</ParamField>
+
+<ParamField path="group_id" type="int" required>
+  ID of the target group.
+</ParamField>
+
+<ParamField path="data" type="dict" required>
+  Group action body to send.
+</ParamField>
+
+<ParamField path="description" type="string" default="' '">
+  Optional description.
+</ParamField>
+
+```python
+b.create_group_schedule(
+    name='Morning',
+    time='W124/T07:00:00',
+    group_id=1,
+    data={'on': True, 'bri': 254},
+)
+```
+
+### `set_schedule_attributes(schedule_id, attributes)`
+
+Updates attributes of an existing schedule.
+
+<ParamField path="schedule_id" type="int" required>
+  ID of the schedule to update.
+</ParamField>
+
+<ParamField path="attributes" type="dict" required>
+  Dict of attributes and their new values.
+</ParamField>
+
+```python
+b.set_schedule_attributes(1, {'name': 'Late bedtime', 'localtime': '2026-04-16T23:30:00'})
+```
+
+### `delete_schedule(schedule_id)`
+
+Deletes a schedule from the bridge.
+
+<ParamField path="schedule_id" type="int" required>
+  ID of the schedule to delete.
+</ParamField>
+
+```python
+b.delete_schedule(1)
+```

@@ -1,0 +1,364 @@
+---
+title: "phue example scripts: effects, color, and GUI tools"
+description: "Explore real example scripts from the phue repository with annotated code covering candle flicker, rainbow cycles, RGB conversion, and Tkinter GUIs."
+---
+
+The phue repository ships with six ready-to-run example scripts that cover everything from simple brightness control to statistical candle-flicker simulations. Each script is self-contained and demonstrates a distinct pattern you can adapt directly in your own projects. This page walks through every example in full, explains the key decisions in each one, and links to deeper coverage of color and effects.
+
+## Candle flicker — `flicker.py`
+
+`flicker.py` simulates the organic feel of a candle by combining two sources of randomness: which lights change on each tick, and how quickly they transition. The color temperature is drawn from a beta distribution skewed toward warm amber, and the transition time alternates between fast and slow bursts through a bi-modal beta distribution, producing the subtle irregularity that makes the effect look natural rather than mechanical.
+
+```python flicker.py
+import random
+from time import sleep
+from phue import Bridge
+
+b = Bridge('192.168.0.23')
+b.connect()
+lights = b.lights
+
+def select_multiple_lights():
+    '''
+    Selects a random number of lights from the list of lights every time,
+    resulting in a 'flickering' look.
+    '''
+    return random.choices(range(1, len(lights) + 1), k=random.randint(1, len(lights)))
+
+def multi_modal():
+    '''
+    Generates a random transition time between 0.2 and 0.7 seconds following
+    a multi-modal distribution. This results in really fast transitions,
+    but also slow transitions.
+    '''
+    return [2 + int(random.betavariate(1, 9) * 5),
+            2 + int(random.betavariate(9, 1) * 5)][bool(random.getrandbits(1))]
+
+def candle_flicker():
+    '''
+    Sends a command to change a certain number of lights a different color
+    temperature every time. All inputs use a beta distribution, as it looked
+    more natural.
+    '''
+    b.set_light(
+        select_multiple_lights(),
+        {
+            'transitiontime': multi_modal(),
+            'on': True,
+            'bri': 1 + int(random.betavariate(2, 5) * 253),
+            'ct': 153 + int(random.betavariate(9, 4) * 347)
+        }
+    )
+
+while True:
+    candle_flicker()
+    sleep(random.random())
+```
+
+<Note>
+`transitiontime` is measured in deciseconds (tenths of a second). A value of `2` equals 200 ms. The `ct` parameter is in mireds — lower values are cooler white, higher values are warmer amber.
+</Note>
+
+**What to customize:**
+
+- Change `betavariate(9, 4)` to shift the color temperature distribution cooler or warmer.
+- Reduce `sleep(random.random())` to a fixed value like `sleep(0.3)` for a faster flicker rate.
+- Replace `b.lights` with a specific list of light IDs to restrict the effect to one room.
+
+---
+
+## Rainbow cycle — `hue-rainbow.py`
+
+`hue-rainbow.py` advances every on light through the full 0–65535 hue range over a configurable time window. The step size is calculated once from `totalTime` and `maxHue`, so changing a single variable controls the speed of the whole cycle.
+
+```python hue-rainbow.py
+#!/usr/bin/python
+# This script will have all lights, which are on, continuously loop through
+# the rainbow in the time specified in totalTime
+from phue import Bridge
+import random
+from time import sleep
+
+b = Bridge()  # Enter bridge IP here.
+
+# If running for the first time, press button on bridge and run with
+# b.connect() uncommented
+# b.connect()
+
+lights = b.get_light_objects()
+
+totalTime = 30       # in seconds
+transitionTime = 1   # in seconds
+
+maxHue = 65535
+hueIncrement = maxHue / totalTime
+
+for light in lights:
+    light.transitiontime = transitionTime * 10
+    light.brightness = 254
+    light.saturation = 254
+    # light.on = True  # uncomment to turn all lights on
+
+hue = 0
+while True:
+    for light in lights:
+        light.hue = hue
+
+    hue = (hue + hueIncrement) % maxHue
+
+    sleep(transitionTime)
+```
+
+<Tip>
+Setting `light.transitiontime` on the `Light` object persists for every subsequent command to that light in the same session. The value is in deciseconds, so `transitionTime * 10` converts seconds to the API unit.
+</Tip>
+
+**Key values:**
+
+| Variable | Default | Effect |
+|---|---|---|
+| `totalTime` | `30` | Seconds for one full color cycle |
+| `transitionTime` | `1` | Seconds per step, also sets the blend duration |
+| `maxHue` | `65535` | Full color wheel range — do not change |
+
+For a deeper look at how hue, saturation, and effects work together, see the [color and lighting effects guide](/examples/color-effects).
+
+---
+
+## Random colors — `random_colors.py`
+
+`random_colors.py` is the simplest color example: it assigns a random XY color to every light in one pass. Because `random.random()` returns a value between 0.0 and 1.0 and XY coordinates are also 0.0–1.0, no conversion is needed.
+
+```python random_colors.py
+#!/usr/bin/python
+from phue import Bridge
+import random
+
+b = Bridge()  # Enter bridge IP here.
+
+# If running for the first time, press button on bridge and run with
+# b.connect() uncommented
+# b.connect()
+
+lights = b.get_light_objects()
+
+for light in lights:
+    light.brightness = 254
+    light.xy = [random.random(), random.random()]
+```
+
+<Warning>
+Not all XY coordinate pairs map to colors within a light's physical color gamut. Values far outside the gamut are clamped to the nearest reproducible color, which may look different from what you expect. See `rgb_colors.py` below for a more predictable approach.
+</Warning>
+
+---
+
+## RGB to XY conversion — `rgb_colors.py`
+
+`rgb_colors.py` provides an `rgb_to_xy` helper that converts standard 0.0–1.0 RGB values into CIE 1931 XY coordinates, the color space used by the Hue bridge. The conversion applies gamma correction first, then transforms through an XYZ matrix before normalizing to the xy chromaticity diagram.
+
+```python rgb_colors.py
+#!/usr/bin/python
+from phue import Bridge
+
+def rgb_to_xy(red, green, blue):
+    """ Conversion of RGB colors to CIE1931 XY colors.
+    Formulas implemented from: https://gist.github.com/popcorn245/30afa0f98eea1c2fd34d
+
+    Args:
+        red (float): a number between 0.0 and 1.0
+        green (float): a number between 0.0 and 1.0
+        blue (float): a number between 0.0 and 1.0
+
+    Returns:
+        xy (list): x and y
+    """
+    # Gamma correction
+    red   = pow((red   + 0.055) / 1.055, 2.4) if red   > 0.04045 else red   / 12.92
+    green = pow((green + 0.055) / 1.055, 2.4) if green > 0.04045 else green / 12.92
+    blue  = pow((blue  + 0.055) / 1.055, 2.4) if blue  > 0.04045 else blue  / 12.92
+
+    # Convert RGB to XYZ
+    x = red * 0.649926 + green * 0.103455 + blue * 0.197109
+    y = red * 0.234327 + green * 0.743075 + blue * 0.022598
+    z = green * 0.053077 + blue * 1.035763
+
+    # Normalize to xy chromaticity
+    x = x / (x + y + z)
+    y = y / (x + y + z)
+
+    return [x, y]
+
+
+b = Bridge()  # Enter bridge IP here.
+
+# If running for the first time, press button on bridge and run with
+# b.connect() uncommented
+# b.connect()
+
+# Convert a pink/magenta RGB color to XY
+xy = rgb_to_xy(1.0, 0.28627, 0.95686)
+
+lights = b.get_light_objects()
+
+for light in lights:
+    brightness = 255
+    light.xy = xy
+```
+
+<Info>
+The XYZ matrix coefficients in this example (`0.649926`, `0.103455`, etc.) are tuned for the wide color gamut of Hue bulbs. They are not the standard sRGB-to-XYZ matrix. Using standard coefficients will produce slightly different results.
+</Info>
+
+---
+
+## Simple brightness GUI — `tk_gui_simple.py`
+
+`tk_gui_simple.py` creates a minimal Tkinter window with a single vertical slider that controls the brightness of lights 1, 2, and 3 simultaneously. The slider initializes to the current brightness of light 1 so it reflects the actual state rather than always starting at zero.
+
+```python tk_gui_simple.py
+#!/usr/bin/python
+from tkinter import *
+from phue import Bridge
+
+'''
+This example creates a slider that controls the brightness of the first 3 lights.
+'''
+
+b = Bridge()  # Enter bridge IP here.
+
+# If running for the first time, press button on bridge and run with
+# b.connect() uncommented
+# b.connect()
+
+b.set_light([1, 2, 3], 'on', True)
+
+def sel(data):
+    b.set_light([1, 2, 3], {'bri': int(data), 'transitiontime': 1})
+
+root = Tk()
+scale = Scale(root, from_=254, to=0, command=sel, length=200)
+scale.set(b.get_light(1, 'bri'))
+scale.pack(anchor=CENTER)
+
+root.mainloop()
+```
+
+<Note>
+The original script uses `from Tkinter import *` (Python 2 spelling). The corrected Python 3 import is `from tkinter import *` as shown above.
+</Note>
+
+**How it works:**
+
+- `Scale(from_=254, to=0)` — the slider runs from bright at the top to dim at the bottom.
+- `transitiontime: 1` — each brightness change blends over 100 ms, giving a smooth feel as you drag.
+- `b.set_light([1,2,3], ...)` — passing a list of IDs sends the same command to all three lights in one call.
+
+---
+
+## HSB multi-light GUI — `tk_gui_hsb.py`
+
+`tk_gui_hsb.py` extends the simple GUI with separate hue, saturation, and brightness sliders, plus per-light checkboxes for both power state and selection. Only lights that are checked in the "Select" row are affected when you move a slider, which lets you adjust individual lights or groups without touching the others.
+
+```python tk_gui_hsb.py
+#!/usr/bin/python
+from tkinter import *
+from phue import Bridge
+
+'''
+This example creates 3 sliders for the first 3 lights and shows the name
+of the light under each slider. There is also a checkbox to toggle the light.
+'''
+
+b = Bridge()  # Enter bridge IP here.
+
+# If running for the first time, press button on bridge and run with
+# b.connect() uncommented
+# b.connect()
+
+root = Tk()
+
+lights = b.get_light_objects('id')
+light_selection = []
+
+def curry(fn, *cargs, **ckwargs):
+    def call_fn(*fargs, **fkwargs):
+        d = ckwargs.copy()
+        d.update(fkwargs)
+        return fn(*(cargs + fargs), **d)
+    return call_fn
+
+def hue_command(x):
+    if len(light_selection) > 0:
+        b.set_light(light_selection, 'hue', int(x))
+
+def sat_command(x):
+    if len(light_selection) > 0:
+        b.set_light(light_selection, 'sat', int(x))
+
+def bri_command(x):
+    if len(light_selection) > 0:
+        b.set_light(light_selection, 'bri', int(x))
+
+def select_button_command(light, button_state):
+    global light_selection
+    if button_state.get():
+        light_selection.append(light)
+    else:
+        light_selection.remove(light)
+
+# --- Layout ---
+
+slider_frame = Frame(root)
+slider_frame.pack(pady=10)
+
+channels_frame = Frame(root)
+channels_frame.pack()
+
+label_frame = Frame(channels_frame)
+label_frame.pack(side=LEFT, padx=10)
+Label(label_frame, text='State').pack()
+Label(label_frame, text='Select').pack()
+Label(label_frame, text='Name').pack()
+
+hue_slider = Scale(slider_frame, from_=65535, to=0, command=hue_command)
+sat_slider = Scale(slider_frame, from_=254,   to=0, command=sat_command)
+bri_slider = Scale(slider_frame, from_=254,   to=0, command=bri_command)
+hue_slider.pack(side=LEFT)
+sat_slider.pack(side=LEFT)
+bri_slider.pack(side=LEFT)
+
+for light_id in lights:
+    channel_frame = Frame(channels_frame)
+    channel_frame.pack(side=LEFT, padx=10)
+
+    # Power toggle
+    button_var = BooleanVar()
+    button_var.set(b.get_light(light_id, 'on'))
+    button_command = lambda bv=button_var, lid=light_id: b.set_light(lid, 'on', bv.get())
+    Checkbutton(channel_frame, variable=button_var, command=button_command).pack()
+
+    # Selection toggle (routes slider commands to this light)
+    select_var = BooleanVar()
+    select_callback = curry(select_button_command, light_id, select_var)
+    Checkbutton(channel_frame, variable=select_var, command=select_callback).pack()
+
+    Label(channel_frame, text=b.get_light(light_id, 'name')).pack()
+
+root.mainloop()
+```
+
+<Tip>
+`b.get_light_objects('id')` returns a dict keyed by integer light ID, which is what the per-light loop iterates over. Use `'list'` (the default) when you just need an ordered sequence.
+</Tip>
+
+**GUI layout summary:**
+
+<CardGroup cols={2}>
+  <Card title="Top row — sliders" icon="sliders">
+    Three vertical sliders for hue (0–65535), saturation (0–254), and brightness (0–254). Sliders only affect lights in the current selection.
+  </Card>
+  <Card title="Bottom row — per-light controls" icon="lightbulb">
+    One column per discovered light. Top checkbox toggles power; middle checkbox adds or removes the light from the slider target set; label shows the light's name from the bridge.
+  </Card>
+</CardGroup>

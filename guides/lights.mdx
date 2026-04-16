@@ -1,0 +1,229 @@
+---
+title: "Controlling individual Philips Hue lights with phue"
+description: "Set brightness, color, effects, and alerts on individual Hue lights using phue's procedural set_light API and the object-oriented Light class."
+---
+
+phue gives you two complementary ways to control individual lights: the procedural `get_light` / `set_light` methods on the `Bridge` object, and the object-oriented `Light` class that wraps each bulb. Both styles ultimately talk to the same bridge API — choose whichever fits your code.
+
+## Procedural API
+
+### Reading light state
+
+`get_light(light_id, parameter=None)` fetches state from the bridge. Pass a light ID (integer) or name (string). Omit `parameter` to get the full state dict; pass a parameter name to get just that value.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# Get all lights as a dict keyed by ID
+b.get_light()
+
+# Full state dict for light 1
+b.get_light(1)
+
+# Single value — True or False
+b.get_light(1, 'on')
+
+# Works with names too (case-sensitive)
+b.get_light('Kitchen', 'bri')
+```
+
+Top-level string parameters (`name`, `type`, `uniqueid`, `swversion`) are returned directly. State parameters (`on`, `bri`, `hue`, `sat`, `ct`, `xy`, `effect`, `alert`, `colormode`, `reachable`) are read from the `state` sub-dict automatically.
+
+### Setting light state
+
+`set_light(light_id, parameter, value=None, transitiontime=None)` sends a PUT request to the bridge. `light_id` can be an integer, a name string, or a list of either.
+
+```python
+# Turn light 1 on
+b.set_light(1, 'on', True)
+
+# Set brightness to 50% (range 0–254)
+b.set_light(2, 'bri', 127)
+
+# Control multiple lights at once
+b.set_light([1, 2, 3], 'on', True)
+
+# Mix names and IDs in the list
+b.set_light(['Kitchen', 'Bedroom'], 'bri', 200)
+
+# Use a dict to set several parameters in one request
+command = {'on': True, 'bri': 254, 'transitiontime': 10}
+b.set_light(1, command)
+```
+
+### Light parameters
+
+| Parameter | Type | Range / values | Description |
+|-----------|------|----------------|-------------|
+| `on` | bool | `True` / `False` | Power state |
+| `bri` | int | 0–254 | Brightness (0 is not off) |
+| `hue` | int | 0–65535 | Hue angle on the color wheel |
+| `sat` | int | 0–254 | Saturation (0 = white, 254 = fully saturated) |
+| `ct` | int | 154–500 | Color temperature in mireds |
+| `xy` | list | `[0.0–1.0, 0.0–1.0]` | CIE 1931-like color coordinates |
+| `effect` | string | `none` / `colorloop` | Looping color effect |
+| `alert` | string | `none` / `select` / `lselect` | Flash once or for 15 seconds |
+| `name` | string | — | Rename the light |
+
+## Transition times
+
+The `transitiontime` parameter controls how long the bridge takes to animate between states. The unit is **deciseconds** (tenths of a second), so `transitiontime=10` means 1 second.
+
+```python
+# Snap to full brightness instantly
+b.set_light(1, 'bri', 254, transitiontime=0)
+
+# Fade to dim over 3 seconds
+b.set_light(1, 'bri', 30, transitiontime=30)
+
+# Transition time in a command dict
+b.set_light(1, {'on': True, 'bri': 200, 'transitiontime': 10})
+```
+
+<Warning>
+Turning a light off with `transitiontime` set can cause the brightness to reset to 1 when the light is turned back on. This is a known bug in the bridge firmware. phue detects this condition and automatically resets the brightness on the next power-on.
+</Warning>
+
+## Light objects
+
+The object-oriented API lets you work with `Light` instances whose properties map directly to bridge state. Reading a property fires a GET request; setting one fires a PUT.
+
+### Getting Light objects
+
+```python
+# Flat list, sorted by ID — same as b.get_light_objects('list')
+lights = b.lights
+for l in lights:
+    print(l.name)
+
+# Dict keyed by integer light ID
+lights_by_id = b.get_light_objects('id')
+lights_by_id[1].brightness = 127
+
+# Dict keyed by light name
+lights_by_name = b.get_light_objects('name')
+lights_by_name['Kitchen'].on = True
+
+# Bridge also supports index access directly
+b[1].on = True
+b['Kitchen'].brightness = 200
+```
+
+`get_light_objects(mode)` accepts `'list'` (default), `'id'`, or `'name'`.
+
+### Light properties
+
+Every property corresponds to a bridge parameter. Getters fetch fresh state; setters push changes immediately.
+
+```python
+light = b.lights[0]
+
+# Power
+light.on              # True | False
+light.on = False
+
+# Brightness (0–254)
+light.brightness      # int
+light.brightness = 127
+
+# Color (hue/saturation mode)
+light.hue             # 0–65535
+light.hue = 46920     # blue
+
+light.saturation      # 0–254
+light.saturation = 254
+
+# Color temperature
+light.colortemp       # mireds, 154–500
+light.colortemp = 370
+
+light.colortemp_k     # Kelvin, 2000–6500 (converted automatically)
+light.colortemp_k = 4000
+
+# XY color coordinates
+light.xy              # [float, float]
+light.xy = [0.3, 0.3]
+
+# Effect
+light.effect          # 'none' | 'colorloop'
+light.effect = 'colorloop'
+
+# Alert
+light.alert           # 'none' | 'select' | 'lselect'
+light.alert = 'select'   # single flash
+
+# Read-only
+light.name            # string — use name setter to rename
+light.type            # e.g. 'Extended color light'
+light.reachable       # True | False
+light.colormode       # 'hs' | 'xy' | 'ct'
+```
+
+`colortemp_k` clamps values to the valid Kelvin range and converts to mireds automatically:
+
+```python
+light.colortemp_k = 6500   # coolest (154 mireds)
+light.colortemp_k = 2000   # warmest (500 mireds)
+```
+
+### Persistent transition times on Light objects
+
+Setting `light.transitiontime` makes every subsequent property change on that light use the same transition duration, without you having to pass `transitiontime` on every call.
+
+```python
+light = b.get_light_objects('name')['Kitchen']
+
+# All future changes on this object use a 2-decisecond transition
+light.transitiontime = 2
+light.brightness = 20    # transitions in 0.2 s
+light.hue = 46920        # also transitions in 0.2 s
+
+# Clear it when you're done
+light.transitiontime = None
+```
+
+<Tip>
+`light.transitiontime` is an in-process setting on the Python object — it is not persisted on the bridge. If you create a new `Light` object for the same bulb, `transitiontime` will be `None` again.
+</Tip>
+
+## Working with light names vs IDs
+
+phue accepts either form in most methods. Names are case-sensitive and resolved with a bridge lookup:
+
+```python
+# Both of these control the same bulb
+b.set_light(1, 'bri', 200)
+b.set_light('Kitchen', 'bri', 200)
+
+# Rename a light through the procedural API
+b.set_light(1, 'name', 'Living Room Main')
+
+# Or via the Light object
+b['Kitchen'].name = 'Kitchen Ceiling'
+```
+
+<Note>
+`get_light_id_by_name(name)` returns `False` (not an exception) if the name is not found. This means a typo in a light name will silently do nothing — double-check spelling when debugging.
+</Note>
+
+## Putting it together
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# Set several lights to a warm evening scene
+evening = {'on': True, 'bri': 100, 'ct': 400, 'transitiontime': 30}
+b.set_light([1, 2, 3], evening)
+
+# Then dim one specific light with the OO API
+desk = b['Desk']
+desk.transitiontime = 50   # 5-second fade
+desk.brightness = 40
+desk.colortemp_k = 3000
+```

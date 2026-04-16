@@ -1,0 +1,168 @@
+---
+title: "Activating and managing Philips Hue scenes with phue"
+description: "List, activate, create, and delete Hue scenes from Python — including the run_scene convenience method that resolves scenes by name."
+---
+
+Scenes are saved lighting states that you can recall with a single command. phue can list all scenes on your bridge, activate them by ID or by name, create new group scenes, and clean up scenes you no longer need. The `run_scene` method is particularly useful for scripting: it lets you trigger scenes by the human-readable names you set in the Hue app.
+
+## Listing scenes
+
+`b.scenes` returns a list of `Scene` objects, one per scene stored on the bridge:
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+for scene in b.scenes:
+    print(scene.scene_id, scene.name, scene.lights)
+```
+
+`get_scene()` returns the raw API dict (keyed by scene ID) if you need the underlying data:
+
+```python
+raw = b.get_scene()
+# {'AbCdEfGh': {'name': 'Relax', 'lights': ['1', '2'], ...}, ...}
+```
+
+## Activating a scene
+
+### By ID: activate_scene
+
+`activate_scene(group_id, scene_id, transition_time=4)` sends the scene to the bridge. `transition_time` is in units of **100 ms** (same decisecond unit as the rest of the API), defaulting to `4` (400 ms).
+
+```python
+# Activate scene 'AbCdEfGh' on group 1 with the default transition
+b.activate_scene(1, 'AbCdEfGh')
+
+# Slow 3-second fade-in
+b.activate_scene(1, 'AbCdEfGh', transition_time=30)
+
+# Instant switch
+b.activate_scene(1, 'AbCdEfGh', transition_time=0)
+```
+
+You can find a scene's ID from `b.scenes` or by reading the `scene_id` attribute on a `Scene` object.
+
+### By name: run_scene
+
+`run_scene(group_name, scene_name, transition_time=4)` is a convenience wrapper that resolves both the group and the scene by their human-readable names. It returns `True` if the scene was activated, `False` otherwise.
+
+```python
+# Run the "Relax" scene in the "Living Room" group
+success = b.run_scene('Living Room', 'Relax')
+
+if not success:
+    print('Scene not found or ambiguous')
+
+# Custom transition time (10 × 100 ms = 1 second)
+b.run_scene('Bedroom', 'Nighttime', transition_time=10)
+```
+
+#### How name resolution works
+
+`run_scene` finds all groups matching `group_name` and all scenes matching `scene_name`:
+
+1. If there is exactly one matching group and one matching scene, it activates immediately.
+2. If multiple scenes share the same name (common in multi-room setups), it looks for the scene whose light list exactly matches the group's light list.
+3. If no unambiguous match is found, it logs a warning and returns `False`.
+
+<Tip>
+When you have scenes with the same name across different rooms, make sure the scene's lights match the group's lights exactly. The Hue app creates scenes this way by default — one scene per room.
+</Tip>
+
+## Creating scenes
+
+### create_group_scene
+
+`create_group_scene(name, group)` creates a GroupScene on the bridge. Group scenes always contain all lights in the specified group — you cannot add lights from other groups or use a subset of the group's lights.
+
+```python
+# Capture current light state as a new scene for group 2
+b.create_group_scene('Evening Glow', 2)
+```
+
+When new lights are added to the group later, the bridge automatically includes them in all group scenes for that group.
+
+### modify_scene
+
+`modify_scene(scene_id, data)` updates an existing scene's metadata:
+
+```python
+b.modify_scene('AbCdEfGh', {'name': 'Relax — Warm'})
+```
+
+## Deleting a scene
+
+```python
+b.delete_scene('AbCdEfGh')
+```
+
+## The Scene object
+
+`Scene` instances are returned by `b.scenes`. They are lightweight data containers — reading a property does not make a network request.
+
+```python
+scene = b.scenes[0]
+
+scene.scene_id      # string, e.g. 'AbCdEfGh123456'
+scene.name          # string, e.g. 'Relax'
+scene.lights        # sorted list of integer light IDs, e.g. [1, 2, 4]
+scene.type          # 'GroupScene' | 'LightScene' | ''
+scene.group         # group ID string for GroupScenes, '' otherwise
+scene.appdata       # dict of application-specific data
+scene.lastupdated   # ISO 8601 timestamp string
+scene.locked        # True if the scene is locked (cannot be deleted)
+scene.owner         # username string that created the scene
+scene.picture       # picture identifier string
+scene.recycle       # True if the bridge may auto-delete this scene
+scene.version       # int, scene version (1 or 2)
+```
+
+<Note>
+`scene.lights` contains **integer** IDs (phue converts the bridge's string IDs automatically). This sorted list is what `run_scene` uses to match scenes to groups.
+</Note>
+
+## Finding a scene to activate
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# Print all scenes with their IDs
+for scene in b.scenes:
+    print(f'{scene.scene_id:20s}  {scene.name:30s}  lights={scene.lights}')
+
+# Find a specific scene by name
+target = next((s for s in b.scenes if s.name == 'Relax'), None)
+if target:
+    b.activate_scene(1, target.scene_id)
+```
+
+## Complete example
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# List all scenes
+for scene in b.scenes:
+    print(scene.name, '→', scene.lights)
+
+# Activate by name (easiest)
+b.run_scene('Living Room', 'Relax')
+
+# Activate by ID with a long transition
+b.activate_scene(1, 'AbCdEfGh', transition_time=50)  # 5 seconds
+
+# Create a new scene from current state
+b.create_group_scene('Movie Night', 1)
+
+# Clean up an old scene
+b.delete_scene('OldSceneId')
+```

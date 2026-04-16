@@ -1,0 +1,189 @@
+---
+title: "Group and AllLights — phue group control reference"
+description: "Reference for the phue Group and AllLights classes: group-specific properties, light membership, and the AllLights shortcut that controls every bulb at once."
+---
+
+The `Group` class represents a named collection of Hue lights tracked on the bridge. It inherits all properties of the `Light` class, so you can set `on`, `brightness`, `hue`, `saturation`, `colortemp`, `xy`, `effect`, and `alert` on a group exactly as you would on an individual light — the bridge fans the command out to every member simultaneously. `AllLights` is a convenience subclass that refers to Group 0, the implicit group containing every light connected to the bridge.
+
+```python
+from phue import Bridge, Group, AllLights
+
+b = Bridge('192.168.1.100')
+
+# Access a group by ID
+g = Group(b, 1)
+
+# Access a group by name
+kitchen = Group(b, 'Kitchen')
+
+# All lights on the bridge
+all_lights = AllLights(b)
+all_lights.on = False   # turn everything off
+```
+
+## Group class
+
+### Constructor
+
+```python
+Group(bridge, group_id)
+```
+
+<ParamField path="bridge" type="Bridge" required>
+  The `Bridge` instance that owns this group.
+</ParamField>
+
+<ParamField path="group_id" type="int | string" required>
+  Numeric group ID **or** a group name string. When a name is provided, the constructor looks it up via `Bridge.get_group()` and raises `LookupError` if no group with that name exists.
+</ParamField>
+
+<Note>
+  `Group` deletes the `light_id` attribute inherited from `Light` since it is not relevant for groups. All bridge communication uses `group_id` instead.
+</Note>
+
+### Group-specific properties
+
+The following properties are in addition to all inherited `Light` properties listed below.
+
+#### `any_on`
+
+<ResponseField name="any_on" type="bool">
+  Read-only. `True` if at least one light in the group is currently on.
+
+  ```python
+  if g.any_on:
+      print('Some lights are on')
+  ```
+</ResponseField>
+
+#### `all_on`
+
+<ResponseField name="all_on" type="bool">
+  Read-only. `True` if every light in the group is currently on.
+
+  ```python
+  if g.all_on:
+      print('All lights in the group are on')
+  ```
+</ResponseField>
+
+#### `lights`
+
+<ResponseField name="lights" type="list[Light]">
+  Returns a list of `Light` objects for every light currently in this group. Setting this property changes the group membership on the bridge.
+
+  ```python
+  # Read members
+  for light in g.lights:
+      print(light.name)
+
+  # Change membership
+  g.lights = [1, 2, 3]   # reassign by light IDs
+  ```
+</ResponseField>
+
+### Inherited Light properties
+
+`Group` inherits every property from `Light`. All setters issue a group action (`PUT /groups/<id>/action`), which the bridge applies to all member lights.
+
+| Property | Type | Range / values | Notes |
+|---|---|---|---|
+| `name` | `string` | — | Get or set the group name |
+| `on` | `bool` | `True` \| `False` | Turns all lights on or off |
+| `brightness` | `int` | `0`–`254` | `0` is dim, not off |
+| `hue` | `int` | `0`–`65535` | Color wheel angle |
+| `saturation` | `int` | `0`–`254` | `0` = white, `254` = saturated |
+| `xy` | `list[float]` | `[0.0–1.0, 0.0–1.0]` | CIE 1931-like color space |
+| `colortemp` | `int` | `154`–`500` | Mireds |
+| `colortemp_k` | `int` | `2000`–`6500` | Kelvin, auto-converts to mireds |
+| `effect` | `string` | `'none'` \| `'colorloop'` | — |
+| `alert` | `string` | `'none'` \| `'select'` \| `'lselect'` | — |
+| `transitiontime` | `int \| None` | deciseconds | Persists across calls on this object |
+
+See the [Light class reference](/api/light) for detailed documentation on each property.
+
+### Usage examples
+
+<Tabs>
+  <Tab title="Basic group control">
+    ```python
+    g = Group(b, 'Living Room')
+
+    g.on = True
+    g.brightness = 180
+    g.colortemp_k = 2700
+    ```
+  </Tab>
+  <Tab title="Color scene">
+    ```python
+    g = Group(b, 1)
+
+    g.hue = 46920
+    g.saturation = 200
+    g.brightness = 220
+    ```
+  </Tab>
+  <Tab title="Smooth fade">
+    ```python
+    g = Group(b, 'Bedroom')
+    g.transitiontime = 100   # 10-second fade
+
+    g.brightness = 10
+    g.colortemp_k = 2200
+    g.transitiontime = None
+    ```
+  </Tab>
+  <Tab title="Manage membership">
+    ```python
+    g = Group(b, 2)
+
+    # See current members
+    print([l.name for l in g.lights])
+
+    # Change members
+    g.lights = [4, 5, 6]
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## AllLights class
+
+`AllLights` is a subclass of `Group` that always refers to **Group 0** — an implicit group on the bridge that contains every connected light. Group 0 is not returned when listing groups normally; it is only accessible by explicitly requesting group ID 0.
+
+### Constructor
+
+```python
+AllLights(bridge=None)
+```
+
+<ParamField path="bridge" type="Bridge">
+  The `Bridge` instance to use. If `None`, a new `Bridge()` is instantiated using saved credentials from the default config file.
+</ParamField>
+
+### Usage
+
+`AllLights` supports the same properties as `Group` and `Light`. Use it when you want to control or inspect all lights at once without managing a named group.
+
+```python
+all_lights = AllLights(b)
+
+# Turn everything off
+all_lights.on = False
+
+# Set all lights to a warm color
+all_lights.colortemp_k = 2700
+all_lights.brightness = 150
+
+# Check if any light is on
+print(all_lights.any_on)
+
+# List all lights via the inherited lights property
+for light in all_lights.lights:
+    print(light.name, light.reachable)
+```
+
+<Note>
+  Because `AllLights` wraps Group 0, it does not appear in `b.groups` and its membership cannot be changed. The `lights` setter inherited from `Group` will send a request to the bridge but it will be rejected, since Group 0 membership is managed automatically.
+</Note>

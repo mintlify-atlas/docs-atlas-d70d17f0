@@ -1,0 +1,160 @@
+---
+title: "phue exceptions: PhueException, Timeout, Registration"
+description: "Reference for PhueException, PhueRegistrationException, and PhueRequestTimeout — the three exceptions raised by phue when bridge communication fails."
+---
+
+phue raises three exception classes to signal different failure modes when communicating with a Hue bridge. All three share a common base class and carry a numeric error code alongside a human-readable message, making it straightforward to detect, log, and recover from errors in your application.
+
+## `PhueException`
+
+The base exception class for all phue errors. Raised directly when the bridge returns a known API error that is not handled by a more specific subclass — most commonly error type 7 (unknown username).
+
+```python
+class PhueException(Exception):
+    def __init__(self, id, message):
+        self.id = id
+        self.message = message
+```
+
+### Attributes
+
+<ParamField path="id" type="int">
+  The numeric error type code returned by the bridge API. For example, `7` indicates an unknown username. Use this to branch on specific error types programmatically.
+</ParamField>
+
+<ParamField path="message" type="str">
+  A human-readable description of the error. Suitable for logging or displaying to the user.
+</ParamField>
+
+### When it is raised
+
+| Error type | Message | Situation |
+|---|---|---|
+| `7` | `"Unknown username"` | The stored username is not recognized by the bridge. Delete the config file and re-register. |
+
+<Warning>
+Catch `PhueException` as a fallback after catching the more specific subclasses. Because `PhueRegistrationException` and `PhueRequestTimeout` both inherit from it, a bare `except PhueException` block will also catch those, which may hide registration errors or timeouts you intended to handle separately.
+</Warning>
+
+---
+
+## `PhueRegistrationException`
+
+Raised when the bridge rejects a registration attempt because the link button has not been pressed. This is error type 101 from the bridge API.
+
+```python
+class PhueRegistrationException(PhueException):
+    pass
+```
+
+Inherits `id` and `message` from `PhueException`. When raised, `id` is always `101` and `message` is `"The link button has not been pressed in the last 30 seconds."`.
+
+### When it is raised
+
+`PhueRegistrationException` is raised inside `Bridge.connect()` → `register_app()` when phue posts to `/api` and the bridge returns error type 101. This happens on the very first connection attempt when no config file exists (or the config file has been deleted), and the user has not pressed the physical link button on top of the bridge.
+
+### How to handle it
+
+Catch the exception, prompt the user to press the button, then retry:
+
+```python
+from phue import Bridge, PhueRegistrationException
+
+try:
+    b = Bridge('192.168.1.100')
+    b.connect()
+except PhueRegistrationException as e:
+    print(f"Registration failed: {e.message}")
+    # Prompt the user, then retry
+```
+
+For interactive scripts, a `while` loop lets you retry until the user is ready:
+
+```python
+import time
+from phue import Bridge, PhueRegistrationException
+
+while True:
+    try:
+        b = Bridge('192.168.1.100')
+        break
+    except PhueRegistrationException:
+        input('Press the link button on your bridge, then press Enter...')
+```
+
+<Note>
+Once registration succeeds, phue writes the username to a local config file (default: `~/.python_hue`). On subsequent connections the config file is read automatically, so `PhueRegistrationException` will only be raised again if the config file is deleted or the bridge is reset.
+</Note>
+
+---
+
+## `PhueRequestTimeout`
+
+Raised when an HTTP request to the bridge times out at the socket level. The bridge does not respond at all — no error code is returned.
+
+```python
+class PhueRequestTimeout(PhueException):
+    pass
+```
+
+### Attributes
+
+<ParamField path="id" type="None">
+  Always `None` for timeout errors. There is no bridge API error code because the bridge never responded.
+</ParamField>
+
+<ParamField path="message" type="str">
+  A string describing the timed-out request, including the HTTP method, bridge IP, and endpoint path. For example: `"GET Request to 192.168.1.100/api/abc123/lights timed out."`
+</ParamField>
+
+### When it is raised
+
+`PhueRequestTimeout` is raised in `Bridge.request()` when a `socket.timeout` is caught during any HTTP call. The connection timeout is 10 seconds. Any call that talks to the bridge — `get_light()`, `set_light()`, `get_group()`, `connect()`, and so on — can raise this exception.
+
+```python
+# From phue source (Bridge.request):
+except socket.timeout:
+    error = "{} Request to {}{} timed out.".format(mode, self.ip, address)
+    raise PhueRequestTimeout(None, error)
+```
+
+### How to handle it
+
+```python
+from phue import Bridge, PhueRequestTimeout
+
+try:
+    b = Bridge('192.168.1.100')
+    b.connect()
+    lights = b.get_light_objects()
+except PhueRequestTimeout as e:
+    print(f"Bridge not responding: {e.message}")
+    # Check that the IP address is correct and the bridge is reachable
+```
+
+Common causes and remedies:
+
+- **Wrong IP address** — verify the bridge IP in your router's DHCP table or use `Bridge.get_ip_address()`.
+- **Bridge is powered off or unreachable** — confirm the bridge has a solid white light and is on the same network segment.
+- **Firewall blocking port 80** — phue connects over plain HTTP on port 80.
+
+---
+
+## Catching all phue errors
+
+To handle any phue error in one place, catch the base class after more specific handlers:
+
+```python
+from phue import Bridge, PhueRegistrationException, PhueRequestTimeout, PhueException
+
+try:
+    b = Bridge('192.168.1.100')
+    b.connect()
+except PhueRegistrationException as e:
+    print(f"Press the link button on the bridge! Error: {e.message}")
+    # Press button then retry
+except PhueRequestTimeout as e:
+    print(f"Bridge not responding: {e.message}")
+except PhueException as e:
+    print(f"Hue API error {e.id}: {e.message}")
+```

@@ -1,0 +1,294 @@
+---
+title: "Sensor, SensorState, SensorConfig — phue reference"
+description: "Reference for the phue Sensor, SensorState, and SensorConfig classes: reading motion, temperature, and CLIP sensor data, and pushing state and config updates."
+---
+
+The `Sensor` class represents any sensor device connected to your Hue bridge — motion sensors, daylight sensors, temperature sensors, and virtual CLIP sensors you create programmatically. Reading a property fetches the current value from the bridge; writing `name` updates it immediately. The `state` and `config` properties return smart dict subclasses (`SensorState` and `SensorConfig`) that push changes to the bridge as soon as you assign a value, giving you dict-style access with automatic synchronization.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+
+# Get all sensors
+for sensor in b.sensors:
+    print(sensor.name, sensor.type)
+
+# Get a sensor by ID
+sensor = b.get_sensor_objects('id')[1]
+print(sensor.state)
+```
+
+## Sensor class
+
+### Constructor
+
+```python
+Sensor(bridge, sensor_id)
+```
+
+You do not normally instantiate `Sensor` directly — the `Bridge` class creates and caches instances via `get_sensor_objects()` and `b.sensors`.
+
+<ParamField path="bridge" type="Bridge" required>
+  The `Bridge` instance this sensor belongs to.
+</ParamField>
+
+<ParamField path="sensor_id" type="int" required>
+  The numeric sensor ID as assigned by the bridge.
+</ParamField>
+
+## Properties
+
+### `name`
+
+<ResponseField name="name" type="string">
+  The human-readable name of the sensor. Settable. Setting this property renames the sensor on the bridge and updates the name cache in the `Bridge` object.
+
+  ```python
+  print(sensor.name)               # 'Hue motion sensor 1'
+  sensor.name = 'Front door'
+  ```
+</ResponseField>
+
+### `modelid`
+
+<ResponseField name="modelid" type="string">
+  Read-only. A unique identifier for the hardware model of this sensor as reported by the bridge (e.g. `'SML001'` for the Hue motion sensor).
+
+  ```python
+  print(sensor.modelid)   # 'SML001'
+  ```
+</ResponseField>
+
+### `swversion`
+
+<ResponseField name="swversion" type="string">
+  Read-only. The software/firmware version string of the sensor.
+
+  ```python
+  print(sensor.swversion)   # '48.1.78.0'
+  ```
+</ResponseField>
+
+### `type`
+
+<ResponseField name="type" type="string">
+  Read-only. The sensor type string as reported by the bridge. Common values:
+  - `'ZLLPresence'` — Hue motion sensor (presence)
+  - `'ZLLTemperature'` — temperature sensor
+  - `'ZLLLightLevel'` — light level sensor
+  - `'Daylight'` — built-in daylight sensor
+  - `'CLIPGenericFlag'` — virtual CLIP flag sensor
+  - `'CLIPGenericStatus'` — virtual CLIP status sensor
+
+  ```python
+  print(sensor.type)   # 'ZLLPresence'
+  ```
+</ResponseField>
+
+### `uniqueid`
+
+<ResponseField name="uniqueid" type="string">
+  Read-only. The device's unique hardware identifier string, typically in the form `'AA:BB:CC:DD:EE:FF:00:01-01'`.
+
+  ```python
+  print(sensor.uniqueid)
+  ```
+</ResponseField>
+
+### `manufacturername`
+
+<ResponseField name="manufacturername" type="string">
+  Read-only. The name of the sensor's manufacturer as reported by the bridge, e.g. `'Philips'`.
+
+  ```python
+  print(sensor.manufacturername)   # 'Philips'
+  ```
+</ResponseField>
+
+### `state`
+
+<ResponseField name="state" type="SensorState">
+  A `SensorState` dict containing the current sensor readings. The available keys depend on the sensor type. Common keys include:
+
+  <Expandable title="Common state keys by sensor type">
+    <ResponseField name="presence" type="bool">
+      (`ZLLPresence`) Whether motion is currently detected.
+    </ResponseField>
+    <ResponseField name="temperature" type="int">
+      (`ZLLTemperature`) Temperature in units of 0.01 °C (e.g. `2150` = 21.50 °C).
+    </ResponseField>
+    <ResponseField name="lightlevel" type="int">
+      (`ZLLLightLevel`) Light level in units of 10000 × log10(lux) + 1.
+    </ResponseField>
+    <ResponseField name="daylight" type="bool">
+      (`Daylight`) Whether it is currently daytime at the bridge's configured location.
+    </ResponseField>
+    <ResponseField name="flag" type="bool">
+      (`CLIPGenericFlag`) Boolean flag value for virtual sensors.
+    </ResponseField>
+    <ResponseField name="status" type="int">
+      (`CLIPGenericStatus`) Integer status value for virtual sensors.
+    </ResponseField>
+    <ResponseField name="lastupdated" type="string">
+      ISO 8601 timestamp of the last state change. Read-only; the bridge rejects writes to this field.
+    </ResponseField>
+  </Expandable>
+
+  Reading `state` always fetches fresh data from the bridge. Assigning an item through the returned `SensorState` object pushes that change to the bridge immediately.
+
+  ```python
+  state = sensor.state
+  print(state['presence'])       # True or False
+
+  # Update a writable state key (e.g. on a CLIP sensor)
+  state['flag'] = True           # immediately sent to bridge
+  ```
+</ResponseField>
+
+### `config`
+
+<ResponseField name="config" type="dict">
+  A dict containing the sensor's configuration. Available keys depend on the sensor type. Common keys:
+
+  <Expandable title="Common config keys">
+    <ResponseField name="on" type="bool">
+      Whether the sensor is enabled.
+    </ResponseField>
+    <ResponseField name="battery" type="int">
+      Battery level percentage (0–100).
+    </ResponseField>
+    <ResponseField name="reachable" type="bool">
+      Whether the bridge can communicate with the sensor.
+    </ResponseField>
+    <ResponseField name="sensitivity" type="int">
+      Motion sensitivity level (sensor-specific range).
+    </ResponseField>
+    <ResponseField name="sensitivitymax" type="int">
+      Maximum allowed sensitivity value (read-only).
+    </ResponseField>
+  </Expandable>
+
+  ```python
+  cfg = sensor.config
+  print(cfg['on'])        # True
+  print(cfg['battery'])   # 87
+  ```
+
+  <Note>
+    Unlike `state`, the `config` property returns a plain `dict`, not a `SensorConfig` instance. To push config changes use `Bridge.set_sensor_config()` directly.
+  </Note>
+</ResponseField>
+
+### `recycle`
+
+<ResponseField name="recycle" type="bool">
+  Read-only. If `True`, the bridge may automatically delete this sensor resource when no other resources reference it. Typically `True` for virtual CLIP sensors created with `recycle=True`.
+</ResponseField>
+
+## SensorState class
+
+`SensorState` is a `dict` subclass that automatically pushes the entire state dict to the bridge via `Bridge.set_sensor_state()` whenever a value is assigned with `__setitem__`. This means any item assignment on the returned `state` object triggers a network call.
+
+```python
+class SensorState(dict):
+    def __init__(self, bridge, sensor_id): ...
+    def __setitem__(self, key, value): ...
+```
+
+**Constructor parameters:**
+
+<ParamField path="bridge" type="Bridge" required>
+  The owning `Bridge` instance.
+</ParamField>
+
+<ParamField path="sensor_id" type="int" required>
+  The sensor ID to push updates to.
+</ParamField>
+
+**Behavior:**
+
+```python
+state = sensor.state          # returns the SensorState dict
+
+# This assignment immediately calls bridge.set_sensor_state()
+state['flag'] = True
+
+# Bulk-reading is safe — no network call
+print(state['presence'])
+```
+
+<Warning>
+  Assigning a value with `state[key] = value` always sends the **entire** state dict to the bridge, not just the changed key. The `lastupdated` key is stripped before sending since the bridge rejects writes to it.
+</Warning>
+
+## SensorConfig class
+
+`SensorConfig` is a `dict` subclass with the same auto-push behavior as `SensorState`, but pushes via `Bridge.set_sensor_config()`.
+
+```python
+class SensorConfig(dict):
+    def __init__(self, bridge, sensor_id): ...
+    def __setitem__(self, key, value): ...
+```
+
+<Note>
+  The `Sensor.config` property currently returns a plain `dict`, not a `SensorConfig` instance. `SensorConfig` is instantiated internally and used as the underlying push mechanism; use `Bridge.set_sensor_config()` to update config values directly.
+</Note>
+
+```python
+b.set_sensor_config(sensor_id=1, parameter='on', value=False)
+b.set_sensor_config(1, {'on': True, 'sensitivity': 2})
+```
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Read motion sensor">
+    ```python
+    sensors_by_id = b.get_sensor_objects('id')
+
+    motion = sensors_by_id[1]
+    print(motion.name)
+    print(motion.state['presence'])
+    print(motion.config['battery'])
+    ```
+  </Tab>
+  <Tab title="Create CLIP flag sensor">
+    ```python
+    sensor_id, err = b.create_sensor(
+        name='Vacation mode',
+        modelid='PHUE',
+        swversion='1.0',
+        sensor_type='CLIPGenericFlag',
+        uniqueid='00:00:00:00:00:00:00:01-01',
+        manufacturername='Custom',
+        state={'flag': False},
+        config={'on': True},
+    )
+    if sensor_id:
+        print('Created sensor', sensor_id)
+    ```
+  </Tab>
+  <Tab title="Update CLIP sensor state">
+    ```python
+    sensor = b.get_sensor_objects('id')[sensor_id]
+
+    # Via the state object (auto-push)
+    sensor.state['flag'] = True
+
+    # Or directly via Bridge
+    b.set_sensor_state(sensor_id, 'flag', True)
+    ```
+  </Tab>
+  <Tab title="List all sensors">
+    ```python
+    for sensor in b.sensors:
+        print(
+            sensor.name,
+            sensor.type,
+            sensor.state.get('presence', 'n/a')
+        )
+    ```
+  </Tab>
+</Tabs>

@@ -1,0 +1,358 @@
+---
+title: "Hue color spaces, effects, and animations with phue"
+description: "Deep-dive into Hue color spaces, saturation, brightness, color temperature, colorloop, alert flashes, and smooth animated transitions using phue."
+---
+
+Philips Hue bulbs support four distinct color models — HSB (hue, saturation, brightness), XY (CIE 1931 chromaticity), color temperature in mireds or Kelvin, and the built-in `colorloop` effect — plus two alert modes and fine-grained transition timing. Understanding how these systems relate lets you build effects that go well beyond on/off switching. This page covers each model in depth and finishes with a complete animated rainbow example drawn from the phue examples directory.
+
+## Hue (0–65535)
+
+The `hue` property maps the full color wheel to a 16-bit integer. The scale wraps around: 0 and 65535 are both red, 21845 is green, and 43690 is blue. Because the scale is circular you can always increment modulo `maxHue` to advance through colors without clipping.
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+light = b.lights[0]
+
+light.saturation = 254   # fully saturated
+light.brightness = 200
+
+light.hue = 0       # red
+light.hue = 21845   # green
+light.hue = 43690   # blue
+light.hue = 54613   # violet
+```
+
+<Tip>
+The hue wheel is perceptually non-linear. Large regions near red and blue are visually narrow compared to the green region, so equal numeric steps do not produce equal perceived color steps.
+</Tip>
+
+### Hue ranges at a glance
+
+| Hue value | Approximate color |
+|---|---|
+| 0 / 65535 | Red |
+| 6553 | Orange |
+| 12000 | Yellow |
+| 21845 | Green |
+| 32768 | Cyan |
+| 43690 | Blue |
+| 54613 | Violet / Magenta |
+
+---
+
+## Saturation (0–254)
+
+Saturation controls how much color is present. At `0` the light is pure white; at `254` the color is as vivid as the bulb can produce. Saturation has no effect unless `hue` is also set (or the light is already in HS mode).
+
+```python
+light.hue = 43690   # blue
+
+light.saturation = 0    # white
+light.saturation = 127  # muted blue
+light.saturation = 254  # vivid blue
+```
+
+---
+
+## Brightness (0–254)
+
+Brightness sets the luminous output of the bulb. A value of `0` is the dimmest perceptible level — it does **not** turn the light off. Use `light.on = False` to power down.
+
+```python
+light.brightness = 1    # barely on
+light.brightness = 128  # half power
+light.brightness = 254  # maximum output
+```
+
+<Note>
+There is a known bridge bug: if you turn a light off while `transitiontime` is set, the brightness resets to 1 on next power-on. phue works around this automatically in the `Light` class.
+</Note>
+
+---
+
+## XY color space (CIE 1931)
+
+Instead of hue and saturation you can address colors using CIE 1931 xy chromaticity coordinates — two floats between 0.0 and 1.0 that identify a point on the color gamut. This model is more physically accurate and is the right choice when you need to match a specific measured color.
+
+```python
+# Pure red in CIE 1931 xy
+light.xy = [0.675, 0.322]
+
+# Pure green
+light.xy = [0.409, 0.518]
+
+# Pure blue
+light.xy = [0.167, 0.04]
+```
+
+### Converting RGB to XY
+
+Standard 0–255 RGB values need gamma correction and a matrix transform before they are usable as XY coordinates. The `rgb_colors.py` example ships a helper for this:
+
+```python
+def rgb_to_xy(red, green, blue):
+    """Convert normalized RGB (0.0–1.0) to CIE 1931 xy."""
+
+    # Gamma correction (sRGB → linear)
+    red   = pow((red   + 0.055) / 1.055, 2.4) if red   > 0.04045 else red   / 12.92
+    green = pow((green + 0.055) / 1.055, 2.4) if green > 0.04045 else green / 12.92
+    blue  = pow((blue  + 0.055) / 1.055, 2.4) if blue  > 0.04045 else blue  / 12.92
+
+    # Wide-gamut RGB → XYZ
+    x = red * 0.649926 + green * 0.103455 + blue * 0.197109
+    y = red * 0.234327 + green * 0.743075 + blue * 0.022598
+    z = green * 0.053077 + blue * 1.035763
+
+    # XYZ → xy chromaticity
+    x = x / (x + y + z)
+    y = y / (x + y + z)
+
+    return [x, y]
+
+# Example: hot pink (R=255, G=73, B=244 → normalized 0–1)
+xy = rgb_to_xy(1.0, 0.28627, 0.95686)
+light.xy = xy
+```
+
+<Warning>
+Colors outside a bulb's physical gamut are silently clamped to the nearest reproducible color. Highly saturated blues and greens are the most likely to be clipped.
+</Warning>
+
+---
+
+## Color temperature
+
+Color temperature describes the warmth or coolness of white light. The Hue API uses **mireds** internally, but phue exposes both mireds and Kelvin through separate properties.
+
+### Mireds (`colortemp`, range 154–500)
+
+The mired is the reciprocal megakelvin: `mireds = 1,000,000 / kelvin`. Lower mireds are cooler (bluish daylight); higher mireds are warmer (incandescent amber).
+
+```python
+light.colortemp = 154   # coolest: ~6500 K, bright daylight
+light.colortemp = 250   # neutral white: ~4000 K
+light.colortemp = 370   # warm white: ~2700 K
+light.colortemp = 500   # warmest: ~2000 K, candlelight
+```
+
+### Kelvin (`colortemp_k`, range 2000–6500)
+
+If you think in Kelvin, use `colortemp_k` instead. phue converts to mireds internally using the same formula:
+
+```python
+# colortemp_k setter — from phue.py
+colortemp_mireds = int(round(1e6 / value))
+self.colortemp = colortemp_mireds
+```
+
+In practice:
+
+```python
+light.colortemp_k = 6500   # cool daylight
+light.colortemp_k = 4000   # neutral / office white
+light.colortemp_k = 2700   # warm / living room
+light.colortemp_k = 2000   # very warm / candlelight
+```
+
+<Info>
+The conversion formula is exact and invertible: `kelvin = 1,000,000 / mireds`. A reading of `ct = 370` from the bridge equals `1,000,000 / 370 ≈ 2703 K`.
+</Info>
+
+### Quick reference
+
+| Kelvin | Mireds | Lighting scene |
+|---|---|---|
+| 6500 | 154 | Bright daylight |
+| 5000 | 200 | Cool white / task |
+| 4000 | 250 | Neutral white |
+| 2700 | 370 | Warm white / living room |
+| 2000 | 500 | Candlelight |
+
+---
+
+## The `colorloop` effect
+
+Setting `effect = 'colorloop'` offloads the rainbow cycle to the bridge itself. The bridge automatically advances the hue without needing any timing loop in your script.
+
+```python
+# Start colorloop on a single light
+light.effect = 'colorloop'
+
+# Stop and return to a static color
+light.effect = 'none'
+light.hue = 0
+light.saturation = 254
+```
+
+To loop all lights at once using `set_light`:
+
+```python
+b.set_light([1, 2, 3], 'effect', 'colorloop')
+```
+
+<Note>
+`colorloop` ignores the current `hue` value — it always cycles the full spectrum. To stop the loop and land on a specific color, set `effect = 'none'` first, then set `hue`.
+</Note>
+
+---
+
+## Alert flashes
+
+The `alert` property triggers brief attention-getting flashes without any timing loop on your side.
+
+<Tabs>
+  <Tab title="Single flash (`select`)">
+    ```python
+    # One short brightness pulse
+    light.alert = 'select'
+    ```
+    Flashes the light once and returns to its previous state automatically.
+  </Tab>
+  <Tab title="15-second flash (`lselect`)">
+    ```python
+    # Flashes for approximately 15 seconds
+    light.alert = 'lselect'
+    ```
+    Useful for locating a specific bulb in a large installation or for notification patterns.
+  </Tab>
+  <Tab title="Cancel (`none`)">
+    ```python
+    # Stop any ongoing alert
+    light.alert = 'none'
+    ```
+    Cancels an `lselect` early and returns the light to its prior state.
+  </Tab>
+</Tabs>
+
+---
+
+## Transition times
+
+Every state change can include a `transitiontime` that tells the bridge how long to blend between the old and new state. The unit is **deciseconds** (1/10 of a second).
+
+<CardGroup cols={2}>
+  <Card title="Per-command transition" icon="clock">
+    Pass `transitiontime` inside a dict to `set_light`. It applies only to that one command.
+
+    ```python
+    b.set_light(1, {
+        'hue': 43690,
+        'transitiontime': 20   # 2 seconds
+    })
+    ```
+  </Card>
+  <Card title="Persistent transition on Light object" icon="repeat">
+    Set `light.transitiontime` once and it applies to every subsequent property assignment on that object.
+
+    ```python
+    light = b.lights[0]
+    light.transitiontime = 10   # 1 second per change
+    light.hue = 21845
+    light.saturation = 200
+    ```
+  </Card>
+</CardGroup>
+
+| `transitiontime` value | Duration |
+|---|---|
+| `1` | 100 ms (near-instant) |
+| `4` | 400 ms (default bridge behavior) |
+| `10` | 1 second |
+| `20` | 2 seconds |
+| `100` | 10 seconds |
+
+---
+
+## Complete example: software-driven rainbow loop
+
+The following script is based on `hue-rainbow.py` from the phue examples directory. It drives a full rainbow cycle in pure Python — useful when you need to synchronize lights to external events rather than handing control to the bridge's built-in colorloop.
+
+```python
+#!/usr/bin/python
+from phue import Bridge
+from time import sleep
+
+b = Bridge('192.168.1.100')
+# b.connect()  # Uncomment on first run after pressing the bridge button
+
+lights = b.get_light_objects()
+
+totalTime      = 30   # seconds for one complete color cycle
+transitionTime = 1    # seconds per step (also controls blend duration)
+
+MAX_HUE       = 65535
+hue_increment = MAX_HUE / totalTime   # how far to advance each tick
+
+# Configure all lights once before the loop
+for light in lights:
+    light.transitiontime = transitionTime * 10   # deciseconds
+    light.brightness     = 254
+    light.saturation     = 254
+    # light.on = True  # uncomment to force all lights on
+
+hue = 0
+while True:
+    for light in lights:
+        light.hue = hue
+
+    # Advance and wrap at the top of the wheel
+    hue = (hue + hue_increment) % MAX_HUE
+
+    sleep(transitionTime)
+```
+
+<Steps>
+  <Step title="Set transition time">
+    `light.transitiontime = transitionTime * 10` converts seconds to the decisecond unit the API expects. Because `transitiontime` is set on the `Light` object (not per-command), it persists for the whole session.
+  </Step>
+  <Step title="Maximize color">
+    Setting `saturation = 254` and `brightness = 254` before the loop ensures colors are vivid. Changing saturation inside the loop is unnecessary overhead.
+  </Step>
+  <Step title="Advance the hue">
+    `(hue + hue_increment) % MAX_HUE` wraps cleanly from 65535 back to 0, producing a seamless loop. Adjusting `totalTime` changes the speed without touching any other variable.
+  </Step>
+  <Step title="Sleep between steps">
+    `sleep(transitionTime)` keeps the Python loop in sync with the bridge's blend duration. Setting sleep shorter than `transitionTime` queues up commands faster than the bridge can execute them.
+  </Step>
+</Steps>
+
+### Variations
+
+<Tabs>
+  <Tab title="Offset lights across the wheel">
+    Start each light at a different point on the wheel so they display a spread of colors simultaneously instead of all matching.
+
+    ```python
+    num_lights = len(lights)
+    for i, light in enumerate(lights):
+        offset = (MAX_HUE / num_lights) * i
+        light.hue = (hue + offset) % MAX_HUE
+    ```
+  </Tab>
+  <Tab title="Pulsing brightness">
+    Add a sine wave to brightness so lights fade in and out as they cycle through colors.
+
+    ```python
+    import math
+
+    tick = 0
+    while True:
+        bri = int(127 + 127 * math.sin(tick * 0.3))
+        for light in lights:
+            light.hue = hue
+            light.brightness = bri
+        hue = (hue + hue_increment) % MAX_HUE
+        tick += 1
+        sleep(transitionTime)
+    ```
+  </Tab>
+  <Tab title="Use colorloop instead">
+    If you do not need to synchronize with external events, the bridge's built-in effect requires zero CPU and handles timing natively.
+
+    ```python
+    b.set_light([1, 2, 3], {'effect': 'colorloop', 'bri': 254, 'sat': 254})
+    ```
+  </Tab>
+</Tabs>

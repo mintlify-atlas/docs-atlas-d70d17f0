@@ -1,0 +1,61 @@
+---
+title: "Installing phue with pip, easy_install, or manually"
+description: "Install the phue Python library via pip, easy_install, or manually. phue is a single file with no external dependencies — works on Python 2.6+ and Python 3."
+---
+
+phue is distributed as a single Python file with no external dependencies. You can install it with pip, easy_install, or by simply copying `phue.py` into your project.
+
+## Install with pip (recommended)
+
+<Steps>
+  <Step title="Run pip install">
+    ```bash
+    pip install phue
+    ```
+    This installs phue from PyPI into your active Python environment.
+  </Step>
+  <Step title="Verify the installation">
+    ```python
+    import phue
+    print(phue.__version__)
+    ```
+    You should see the installed version number printed.
+  </Step>
+</Steps>
+
+## Install with easy_install
+
+```bash
+sudo easy_install phue
+```
+
+## Manual installation
+
+Because phue is a single file, you can also install it manually:
+
+<Steps>
+  <Step title="Download phue.py">
+    Download `phue.py` from the [GitHub repository](https://github.com/studioimaginaire/phue) and place it in your project directory or anywhere on your Python path.
+  </Step>
+  <Step title="Import and use">
+    ```python
+    from phue import Bridge
+    ```
+    Python will find `phue.py` as long as it is in the same directory as your script, in `site-packages`, or on `sys.path`.
+  </Step>
+</Steps>
+
+## Python version support
+
+phue works with:
+- Python 2.6.x
+- Python 2.7.x
+- Python 3.x (all versions)
+
+<Tip>
+On iOS via Pythonista or in Max/MSP via Jython, manual installation (dropping in `phue.py`) is the easiest approach since pip may not be available.
+</Tip>
+
+## No dependencies
+
+phue uses only Python's standard library. You do not need to install any third-party packages.

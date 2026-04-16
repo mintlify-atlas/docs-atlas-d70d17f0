@@ -1,0 +1,204 @@
+---
+title: "Reading and configuring Hue sensors with phue"
+description: "Access motion detectors, temperature sensors, and custom CLIPSensors on your Hue bridge — read state, update config, and create new virtual sensors."
+---
+
+The Hue bridge exposes sensors through the same REST API as lights. phue wraps this in a `Sensor` class and a `SensorState` dict that pushes changes to the bridge automatically when you update a key. You can read sensor state, change sensor configuration, create virtual CLIP sensors, and delete sensors you no longer need.
+
+## Listing sensors
+
+`b.sensors` returns a list of `Sensor` objects:
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+for sensor in b.sensors:
+    print(sensor.sensor_id, sensor.name, sensor.type)
+```
+
+## Reading sensor data
+
+### get_sensor
+
+`get_sensor(sensor_id=None, parameter=None)` reads sensor data from the bridge. Accepts an integer ID or a name string. Returns `None` if the ID does not exist.
+
+```python
+# All sensors as a raw dict
+b.get_sensor()
+
+# Full data dict for sensor 2
+b.get_sensor(2)
+
+# Specific top-level field
+b.get_sensor(2, 'name')
+b.get_sensor(2, 'type')
+
+# Also accepts names (case-sensitive)
+b.get_sensor('Hue motion sensor 1', 'state')
+```
+
+### get_sensor_objects
+
+`get_sensor_objects(mode='list')` returns a collection of `Sensor` instances. Accepts the same modes as `get_light_objects`.
+
+```python
+# Flat collection (default)
+sensors = b.get_sensor_objects('list')
+
+# Dict keyed by integer sensor ID
+sensors_by_id = b.get_sensor_objects('id')
+sensors_by_id[2].name
+
+# Dict keyed by name
+sensors_by_name = b.get_sensor_objects('name')
+sensors_by_name['Hue motion sensor 1'].state
+```
+
+## Modifying sensors
+
+### set_sensor — top-level attributes
+
+`set_sensor(sensor_id, parameter, value=None)` updates top-level sensor attributes. The only writable top-level attribute in the standard Hue API is `name`.
+
+```python
+# Rename sensor 2
+b.set_sensor(2, 'name', 'Hallway Motion')
+
+# Or pass a dict
+b.set_sensor(2, {'name': 'Hallway Motion'})
+```
+
+### set_sensor_state — state dict
+
+`set_sensor_state(sensor_id, parameter, value=None)` writes into the sensor's `state` sub-dict. Which fields are writable depends on the sensor type. For CLIP sensors, you can write any state field you defined at creation.
+
+```python
+# Update a writable state field on a CLIP sensor
+b.set_sensor_state(5, 'flag', True)
+
+# Or pass a whole dict
+b.set_sensor_state(5, {'flag': True})
+```
+
+<Note>
+The bridge rejects writes to `lastupdated` in the state dict. phue automatically strips this key before sending the request.
+</Note>
+
+### set_sensor_config — config dict
+
+`set_sensor_config(sensor_id, parameter, value=None)` writes into the sensor's `config` sub-dict (e.g. sensitivity, alert settings).
+
+```python
+# Set sensitivity on a motion sensor
+b.set_sensor_config(2, 'sensitivity', 2)
+```
+
+## Creating sensors
+
+`create_sensor(name, modelid, swversion, sensor_type, uniqueid, manufacturername, state={}, config={}, recycle=False)` registers a new virtual sensor (typically a CLIP sensor) on the bridge. Returns `(id, None)` on success or `(None, error_message)` on failure.
+
+```python
+sensor_id, error = b.create_sensor(
+    name='My Flag',
+    modelid='MYFLAG001',
+    swversion='1.0',
+    sensor_type='CLIPGenericFlag',
+    uniqueid='my-flag-unique-id-001',
+    manufacturername='MyApp',
+    state={'flag': False},
+    config={'on': True, 'reachable': True},
+    recycle=False
+)
+
+if error:
+    print('Failed to create sensor:', error)
+else:
+    print('Created sensor with ID:', sensor_id)
+```
+
+<Tip>
+CLIP sensors are virtual sensors you create in software. They are useful for storing boolean or numeric flags that rules and schedules can react to — for example, a "someone is home" flag.
+</Tip>
+
+## Deleting a sensor
+
+```python
+b.delete_sensor(5)
+```
+
+## The Sensor class
+
+`Sensor` instances are returned by `b.sensors` and `b.get_sensor_objects()`. Reading a property fetches fresh data from the bridge; setting `name` writes back immediately.
+
+```python
+sensor = b.get_sensor_objects('id')[2]
+
+sensor.sensor_id        # int
+sensor.name             # string — also settable
+sensor.name = 'New Name'
+
+sensor.modelid          # hardware model identifier string
+sensor.swversion        # firmware version string
+sensor.type             # e.g. 'ZLLPresence', 'CLIPGenericFlag'
+sensor.uniqueid         # unique device ID string
+sensor.manufacturername # e.g. 'Philips'
+sensor.recycle          # True if auto-deleted when no longer referenced
+
+sensor.state            # SensorState dict (see below)
+sensor.config           # dict of config values
+```
+
+### SensorState — live dict
+
+`sensor.state` returns a `SensorState` object, which is a `dict` subclass. Setting any key on it automatically pushes the change to the bridge via `set_sensor_state`:
+
+```python
+state = sensor.state
+print(state)          # {'flag': False, 'lastupdated': '2024-01-01T12:00:00'}
+
+# This immediately calls b.set_sensor_state(sensor_id, ...)
+state['flag'] = True
+```
+
+This means you can work with sensor state as a plain dict and still get automatic synchronisation.
+
+<Warning>
+`SensorState` fires a bridge request on every `__setitem__` call. Avoid updating multiple keys in a tight loop — batch your updates into a single `b.set_sensor_state(sensor_id, {'key1': val1, 'key2': val2})` call instead.
+</Warning>
+
+## Complete example
+
+```python
+from phue import Bridge
+
+b = Bridge('192.168.1.100')
+b.connect()
+
+# List all sensors
+for s in b.sensors:
+    print(s.name, s.type, s.state)
+
+# Read a motion sensor's state
+motion = b.get_sensor_objects('name').get('Hue motion sensor 1')
+if motion:
+    print('Presence:', motion.state.get('presence'))
+
+# Create a virtual flag sensor
+sensor_id, err = b.create_sensor(
+    name='HomeFlag',
+    modelid='HOMEFLAG001',
+    swversion='1.0',
+    sensor_type='CLIPGenericFlag',
+    uniqueid='home-flag-001',
+    manufacturername='MyHome',
+    state={'flag': False},
+    config={'on': True, 'reachable': True},
+)
+
+# Toggle the flag
+if sensor_id:
+    b.set_sensor_state(int(sensor_id), 'flag', True)
+```

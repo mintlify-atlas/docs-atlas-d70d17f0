@@ -1,0 +1,117 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "phue",
+  "projectDescription": "A full-featured Python library for controlling the Philips Hue lighting system via its local bridge API.",
+  "theme": "palm",
+  "primaryColor": "#040404",
+  "lightColor": "#51bfc7",
+  "darkColor": "#347474",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "installation", "quickstart"]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/lights",
+              "guides/groups",
+              "guides/scenes",
+              "guides/sensors",
+              "guides/schedules"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": ["examples/overview", "examples/color-effects"]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Classes",
+            "pages": [
+              "api/bridge",
+              "api/light",
+              "api/group",
+              "api/sensor",
+              "api/scene"
+            ]
+          },
+          {
+            "group": "Exceptions",
+            "pages": ["api/exceptions"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Connect and register with the Philips Hue bridge using a simple Python API",
+    "Control individual lights and groups — on/off, brightness, hue, saturation, color temperature, XY color",
+    "Object-oriented Light and Group classes with Python property setters for intuitive control",
+    "Support for Scenes — create, activate, and delete scenes by name",
+    "Support for Sensors — read state and config, create and delete custom sensors",
+    "Support for Schedules — create time-based light automation commands",
+    "Transition time control per command or persistently per Light object",
+    "No external dependencies — pure Python standard library only",
+    "Compatible with Python 2.6+ and Python 3"
+  ],
+  "publicApiSurface": [
+    "Bridge(ip, username, config_file_path)",
+    "Bridge.connect()",
+    "Bridge.get_api()",
+    "Bridge.get_light(light_id, parameter)",
+    "Bridge.set_light(light_id, parameter, value, transitiontime)",
+    "Bridge.get_light_objects(mode)",
+    "Bridge.lights",
+    "Bridge.get_group(group_id, parameter)",
+    "Bridge.set_group(group_id, parameter, value, transitiontime)",
+    "Bridge.create_group(name, lights)",
+    "Bridge.delete_group(group_id)",
+    "Bridge.groups",
+    "Bridge.get_scene()",
+    "Bridge.activate_scene(group_id, scene_id, transition_time)",
+    "Bridge.run_scene(group_name, scene_name, transition_time)",
+    "Bridge.create_group_scene(name, group)",
+    "Bridge.delete_scene(scene_id)",
+    "Bridge.scenes",
+    "Bridge.get_sensor(sensor_id, parameter)",
+    "Bridge.set_sensor(sensor_id, parameter, value)",
+    "Bridge.create_sensor(name, modelid, swversion, sensor_type, uniqueid, manufacturername)",
+    "Bridge.delete_sensor(sensor_id)",
+    "Bridge.sensors",
+    "Bridge.get_schedule(schedule_id, parameter)",
+    "Bridge.create_schedule(name, time, light_id, data, description)",
+    "Bridge.create_group_schedule(name, time, group_id, data, description)",
+    "Bridge.delete_schedule(schedule_id)",
+    "Light.on",
+    "Light.brightness",
+    "Light.hue",
+    "Light.saturation",
+    "Light.xy",
+    "Light.colortemp",
+    "Light.colortemp_k",
+    "Light.effect",
+    "Light.alert",
+    "Light.transitiontime",
+    "Group(bridge, group_id)",
+    "Group.any_on",
+    "Group.all_on",
+    "Group.lights",
+    "AllLights(bridge)",
+    "Sensor(bridge, sensor_id)",
+    "Sensor.state",
+    "Sensor.config",
+    "Scene(sid, name, lights, ...)",
+    "PhueException",
+    "PhueRegistrationException",
+    "PhueRequestTimeout"
+  ]
+}
